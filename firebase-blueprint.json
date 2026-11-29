@@ -1,0 +1,593 @@
+{
+  "entities": {
+    "UserPublic": {
+      "title": "UserPublic",
+      "description": "Public profile for members, artists, beatmakers, producers, and industry professionals (no PII).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "username": { "type": "string", "minLength": 2, "maxLength": 40, "pattern": "^[a-zA-Z0-9_.\\-]+$" },
+        "stageName": { "type": "string", "maxLength": 80 },
+        "accountType": { "type": "string", "enum": ["FAN", "ARTIST", "PRODUCER", "BEATMAKER", "MUSIC_PROFESSIONAL"] },
+        "role": { "type": "string", "enum": ["MEMBER", "ARTIST", "PRODUCER", "MODERATOR", "ADMIN", "SUPER_ADMIN"] },
+        "city": { "type": "string", "maxLength": 80 },
+        "country": { "type": "string", "maxLength": 80 },
+        "genre": { "type": "string", "maxLength": 60 },
+        "bio": { "type": "string", "maxLength": 600 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "bannerURL": { "type": "string", "maxLength": 500 },
+        "youtubeUrl": { "type": "string", "maxLength": 300 },
+        "tiktokUrl": { "type": "string", "maxLength": 300 },
+        "facebookUrl": { "type": "string", "maxLength": 300 },
+        "instagramUrl": { "type": "string", "maxLength": 300 },
+        "followersCount": { "type": "number" },
+        "followingCount": { "type": "number" },
+        "isAdultEligible": { "type": "boolean" },
+        "verified": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "username", "accountType", "role", "country", "followersCount", "followingCount", "isAdultEligible", "verified", "createdAt", "updatedAt"]
+    },
+    "UserPrivate": {
+      "title": "UserPrivate",
+      "description": "Isolated PII document for user email, age eligibility, and consent records.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "birthYear": { "type": "number" },
+        "isMinor": { "type": "boolean" },
+        "parentalConsent": { "type": "boolean" },
+        "termsAccepted": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "isMinor", "termsAccepted", "updatedAt"]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Trusted role document for admins and moderators.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["MODERATOR", "ADMIN", "SUPER_ADMIN"] },
+        "grantedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "role", "grantedAt"]
+    },
+    "Track": {
+      "title": "Track",
+      "description": "Internal DTI MUSIC track with verified publication rights.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "artistId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "artistName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "releaseType": { "type": "string", "enum": ["Single", "Album", "EP", "Mixtape", "Freestyle", "Demo"] },
+        "genre": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "coverUrl": { "type": "string", "maxLength": 500 },
+        "audioUrl": { "type": "string", "maxLength": 600 },
+        "externalUrl": { "type": "string", "maxLength": 500 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "durationSec": { "type": "number" },
+        "tags": { "type": "array" },
+        "rightsConfirmed": { "type": "boolean" },
+        "visibility": { "type": "string", "enum": ["PUBLIC", "UNLISTED", "DRAFT"] },
+        "status": { "type": "string", "enum": ["PUBLISHED", "SUSPENDED"] },
+        "totalPlays": { "type": "number" },
+        "qualifiedPlays": { "type": "number" },
+        "likesCount": { "type": "number" },
+        "sharesCount": { "type": "number" },
+        "fundEligible": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["artistId", "artistName", "title", "releaseType", "genre", "audioUrl", "durationSec", "rightsConfirmed", "visibility", "status", "totalPlays", "qualifiedPlays", "likesCount", "sharesCount", "fundEligible", "createdAt", "updatedAt"]
+    },
+    "ExternalMedia": {
+      "title": "ExternalMedia",
+      "description": "External YouTube, SoundCloud, Audiomack, TikTok, Facebook, or Instagram media metadata.",
+      "type": "object",
+      "properties": {
+        "artistId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "artistName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "platform": { "type": "string", "enum": ["YOUTUBE", "SOUNDCLOUD", "AUDIOMACK", "TIKTOK", "FACEBOOK", "INSTAGRAM"] },
+        "originalUrl": { "type": "string", "minLength": 10, "maxLength": 500 },
+        "externalId": { "type": "string", "maxLength": 120 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "channelName": { "type": "string", "maxLength": 120 },
+        "thumbnailUrl": { "type": "string", "maxLength": 500 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "publishedAt": { "type": "string", "maxLength": 60 },
+        "publicViewCount": { "type": "number" },
+        "contentType": { "type": "string", "enum": ["Clip", "Audio", "Live", "Short"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["artistId", "artistName", "platform", "originalUrl", "title", "contentType", "createdAt"]
+    },
+    "Playlist": {
+      "title": "Playlist",
+      "description": "Internal DTI playlist (personal, public, artist, or editorial).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 500 },
+        "kind": { "type": "string", "enum": ["PERSONAL", "PUBLIC", "ARTIST", "EDITORIAL"] },
+        "coverUrl": { "type": "string", "maxLength": 500 },
+        "trackIds": { "type": "array" },
+        "followersCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "ownerName", "title", "kind", "trackIds", "followersCount", "createdAt", "updatedAt"]
+    },
+    "Post": {
+      "title": "Post",
+      "description": "DTI Community publication.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "authorAvatar": { "type": "string", "maxLength": 500 },
+        "authorRole": { "type": "string", "maxLength": 40 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "attachedTrackId": { "type": "string", "maxLength": 128 },
+        "attachedTrackTitle": { "type": "string", "maxLength": 140 },
+        "attachedExternalUrl": { "type": "string", "maxLength": 500 },
+        "category": { "type": "string", "enum": ["Sortie", "Studio", "Collaboration", "Discussion", "Freestyle"] },
+        "likesCount": { "type": "number" },
+        "commentsCount": { "type": "number" },
+        "status": { "type": "string", "enum": ["ACTIVE", "HIDDEN"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "authorName", "content", "category", "likesCount", "commentsCount", "status", "createdAt", "updatedAt"]
+    },
+    "Comment": {
+      "title": "Comment",
+      "description": "Comment or reply inside a DTI Community post.",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "parentCommentId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["postId", "authorId", "authorName", "content", "createdAt"]
+    },
+    "PostLike": {
+      "title": "PostLike",
+      "description": "Internal community like binding user to post.",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["postId", "userId", "createdAt"]
+    },
+    "Follow": {
+      "title": "Follow",
+      "description": "Internal follow relationship between member and artist.",
+      "type": "object",
+      "properties": {
+        "followerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "artistId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["followerId", "artistId", "createdAt"]
+    },
+    "CampaignPackage": {
+      "title": "CampaignPackage",
+      "description": "Admin-configurable promotional pack in FCFA.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "priceFcfa": { "type": "number" },
+        "durationDays": { "type": "number" },
+        "placements": { "type": "array" },
+        "benefits": { "type": "array" },
+        "conditions": { "type": "string", "maxLength": 400 },
+        "status": { "type": "string", "enum": ["ACTIVE", "PAUSED"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "name", "priceFcfa", "durationDays", "placements", "benefits", "status", "updatedAt"]
+    },
+    "Campaign": {
+      "title": "Campaign",
+      "description": "Internal DTI MUSIC promotional campaign (sponsored placement only).",
+      "type": "object",
+      "properties": {
+        "artistId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "artistName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "trackId": { "type": "string", "maxLength": 128 },
+        "trackTitle": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "coverUrl": { "type": "string", "maxLength": 500 },
+        "description": { "type": "string", "minLength": 5, "maxLength": 600 },
+        "packageCode": { "type": "string", "maxLength": 40 },
+        "packageName": { "type": "string", "maxLength": 80 },
+        "budgetFcfa": { "type": "number" },
+        "placements": { "type": "array" },
+        "paymentStatus": { "type": "string", "enum": ["PENDING", "PAID", "REFUNDED"] },
+        "status": { "type": "string", "enum": ["PENDING_REVIEW", "ACTIVE", "PAUSED", "COMPLETED", "REJECTED"] },
+        "impressions": { "type": "number" },
+        "clicks": { "type": "number" },
+        "startDate": { "type": "string", "maxLength": 40 },
+        "endDate": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["artistId", "artistName", "trackTitle", "description", "packageCode", "packageName", "budgetFcfa", "placements", "paymentStatus", "status", "impressions", "clicks", "createdAt", "updatedAt"]
+    },
+    "Challenge": {
+      "title": "Challenge",
+      "description": "Musical community challenge.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "category": { "type": "string", "maxLength": 60 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "rules": { "type": "string", "maxLength": 1000 },
+        "rewardDtm": { "type": "number" },
+        "status": { "type": "string", "enum": ["OPEN", "VOTING", "CLOSED"] },
+        "endDate": { "type": "string", "maxLength": 40 },
+        "participantsCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "category", "description", "rules", "rewardDtm", "status", "endDate", "participantsCount", "createdAt"]
+    },
+    "ChallengeSubmission": {
+      "title": "ChallengeSubmission",
+      "description": "Artist or member entry in a DTI challenge.",
+      "type": "object",
+      "properties": {
+        "challengeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "trackTitle": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "trackId": { "type": "string", "maxLength": 128 },
+        "note": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["SUBMITTED", "APPROVED", "WINNER"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["challengeId", "userId", "userName", "trackTitle", "status", "createdAt"]
+    },
+    "DtmWallet": {
+      "title": "DtmWallet",
+      "description": "Non-monetary DTM community points wallet (strictly isolated from financial FCFA).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "balance": { "type": "number" },
+        "totalEarned": { "type": "number" },
+        "totalSpent": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "balance", "totalEarned", "totalSpent", "updatedAt"]
+    },
+    "DtmTransaction": {
+      "title": "DtmTransaction",
+      "description": "Ledger entry for DTM points.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["EARN", "SPEND", "ADMIN_ADJUST"] },
+        "amount": { "type": "number" },
+        "reason": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "type", "amount", "reason", "createdAt"]
+    },
+    "PaymentProfile": {
+      "title": "PaymentProfile",
+      "description": "Private Wave / Mobile Money beneficiary payout details (strictly owner & admin).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "beneficiaryName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "operator": { "type": "string", "enum": ["WAVE_CI", "WAVE_SN", "ORANGE_MONEY", "MTN_MOMO", "MOOV_MONEY"] },
+        "paymentNumber": { "type": "string", "minLength": 6, "maxLength": 30 },
+        "country": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "verificationStatus": { "type": "string", "enum": ["UNVERIFIED", "PENDING", "VERIFIED"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "beneficiaryName", "operator", "paymentNumber", "country", "verificationStatus", "updatedAt"]
+    },
+    "ArtistEarning": {
+      "title": "ArtistEarning",
+      "description": "Real FCFA financial ledger for an eligible artist.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "availableFcfa": { "type": "number" },
+        "pendingFcfa": { "type": "number" },
+        "validatedFcfa": { "type": "number" },
+        "paidFcfa": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "availableFcfa", "pendingFcfa", "validatedFcfa", "paidFcfa", "updatedAt"]
+    },
+    "ArtistPayout": {
+      "title": "ArtistPayout",
+      "description": "Withdrawal request and manual Wave payout confirmation record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "artistName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "amountFcfa": { "type": "number" },
+        "operator": { "type": "string", "enum": ["WAVE_CI", "WAVE_SN", "ORANGE_MONEY", "MTN_MOMO", "MOOV_MONEY"] },
+        "beneficiaryName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "maskedNumber": { "type": "string", "maxLength": 30 },
+        "status": { "type": "string", "enum": ["PENDING", "VERIFYING", "APPROVED", "REJECTED", "PAID"] },
+        "transactionRef": { "type": "string", "maxLength": 80 },
+        "adminNote": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "artistName", "amountFcfa", "operator", "beneficiaryName", "maskedNumber", "status", "createdAt", "updatedAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Financial, moderation, and community notification.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kind": { "type": "string", "enum": ["PAYOUT_PENDING", "PAYOUT_APPROVED", "PAYOUT_PAID", "PAYOUT_REJECTED", "REMUNERATION_UPDATE", "COMMUNITY", "SYSTEM"] },
+        "title": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "message": { "type": "string", "minLength": 2, "maxLength": 1000 },
+        "reference": { "type": "string", "maxLength": 80 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "kind", "title", "message", "read", "createdAt"]
+    },
+    "ArtistApplication": {
+      "title": "ArtistApplication",
+      "description": "DTI Production talent application.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "stageName": { "type": "string", "maxLength": 80 },
+        "category": { "type": "string", "enum": ["Artiste", "Rappeur", "Chanteur", "Producteur", "Beatmaker", "Auteur", "Compositeur", "Réalisateur", "Manager"] },
+        "city": { "type": "string", "maxLength": 80 },
+        "country": { "type": "string", "maxLength": 80 },
+        "portfolioUrl": { "type": "string", "maxLength": 500 },
+        "pitch": { "type": "string", "minLength": 10, "maxLength": 1500 },
+        "status": { "type": "string", "enum": ["SUBMITTED", "REVIEWING", "SHORTLISTED", "ACCEPTED", "ARCHIVED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "fullName", "category", "country", "pitch", "status", "createdAt", "updatedAt"]
+    },
+    "MediaArticle": {
+      "title": "MediaArticle",
+      "description": "DTI Media editorial article, interview, or release highlight.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 3, "maxLength": 180 },
+        "category": { "type": "string", "enum": ["Actualité", "Interview", "Portrait", "Sortie", "Communiqué", "Reportage"] },
+        "authorName": { "type": "string", "maxLength": 80 },
+        "summary": { "type": "string", "maxLength": 400 },
+        "body": { "type": "string", "maxLength": 4000 },
+        "coverUrl": { "type": "string", "maxLength": 500 },
+        "published": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "category", "authorName", "summary", "body", "published", "createdAt"]
+    },
+    "DtiEvent": {
+      "title": "DtiEvent",
+      "description": "DTI Events showcase, concert, audition, or studio session.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 3, "maxLength": 140 },
+        "eventType": { "type": "string", "enum": ["Showcase", "Concert", "Concours", "Freestyle", "Audition", "Session studio", "Rencontre"] },
+        "description": { "type": "string", "maxLength": 1200 },
+        "location": { "type": "string", "maxLength": 160 },
+        "eventDate": { "type": "string", "maxLength": 60 },
+        "organizer": { "type": "string", "maxLength": 100 },
+        "coverUrl": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["UPCOMING", "OPEN", "COMPLETED", "CANCELLED"] },
+        "participantsCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "eventType", "description", "location", "eventDate", "organizer", "status", "participantsCount", "createdAt"]
+    },
+    "EventRegistration": {
+      "title": "EventRegistration",
+      "description": "Member registration for a DTI event.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["eventId", "userId", "userName", "createdAt"]
+    },
+    "Report": {
+      "title": "Report",
+      "description": "Content or user moderation report.",
+      "type": "object",
+      "properties": {
+        "reporterId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetType": { "type": "string", "enum": ["POST", "TRACK", "EXTERNAL_MEDIA", "USER", "COMMENT"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reason": { "type": "string", "minLength": 3, "maxLength": 500 },
+        "status": { "type": "string", "enum": ["OPEN", "REVIEWED", "RESOLVED", "DISMISSED"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reporterId", "targetType", "targetId", "reason", "status", "createdAt"]
+    },
+    "AdminSetting": {
+      "title": "AdminSetting",
+      "description": "Admin-configured economic split, artist fund balance, and remuneration policy.",
+      "type": "object",
+      "properties": {
+        "artistFundPct": { "type": "number" },
+        "communityFundPct": { "type": "number" },
+        "operationsPct": { "type": "number" },
+        "marketingPct": { "type": "number" },
+        "reservePct": { "type": "number" },
+        "collectedRevenueFcfa": { "type": "number" },
+        "expensesFcfa": { "type": "number" },
+        "artistFundPoolFcfa": { "type": "number" },
+        "reservePoolFcfa": { "type": "number" },
+        "remunerationActive": { "type": "boolean" },
+        "minPayoutFcfa": { "type": "number" },
+        "remunerationRateNote": { "type": "string", "maxLength": 500 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["artistFundPct", "communityFundPct", "operationsPct", "marketingPct", "reservePct", "collectedRevenueFcfa", "expensesFcfa", "artistFundPoolFcfa", "reservePoolFcfa", "remunerationActive", "minPayoutFcfa", "updatedAt"]
+    },
+    "RevenueLedgerEntry": {
+      "title": "RevenueLedgerEntry",
+      "description": "Real collected commercial revenue or expense entry.",
+      "type": "object",
+      "properties": {
+        "kind": { "type": "string", "enum": ["REVENUE", "EXPENSE", "FUND_DISTRIBUTION"] },
+        "source": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "amountFcfa": { "type": "number" },
+        "note": { "type": "string", "maxLength": 400 },
+        "recordedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["kind", "source", "amountFcfa", "recordedBy", "createdAt"]
+    },
+    "SystemLog": {
+      "title": "SystemLog",
+      "description": "Immutable admin/financial audit trail.",
+      "type": "object",
+      "properties": {
+        "actorId": { "type": "string", "maxLength": 128 },
+        "action": { "type": "string", "maxLength": 120 },
+        "details": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorId", "action", "details", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPublic" },
+      "description": "Public profile directory (no PII)."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivate" },
+      "description": "Private PII subcollection isolated per user."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Trusted admin/moderator role assignments."
+    },
+    "/tracks/{trackId}": {
+      "schema": { "$ref": "#/entities/Track" },
+      "description": "Internal authorized music tracks."
+    },
+    "/externalMedia/{mediaId}": {
+      "schema": { "$ref": "#/entities/ExternalMedia" },
+      "description": "Imported external YouTube/SoundCloud/social links."
+    },
+    "/playlists/{playlistId}": {
+      "schema": { "$ref": "#/entities/Playlist" },
+      "description": "User, artist, and DTI editorial playlists."
+    },
+    "/posts/{postId}": {
+      "schema": { "$ref": "#/entities/Post" },
+      "description": "DTI Community social feed posts."
+    },
+    "/posts/{postId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/Comment" },
+      "description": "Comments on community posts."
+    },
+    "/postLikes/{likeId}": {
+      "schema": { "$ref": "#/entities/PostLike" },
+      "description": "Internal post likes."
+    },
+    "/follows/{followId}": {
+      "schema": { "$ref": "#/entities/Follow" },
+      "description": "Artist follow relationships."
+    },
+    "/campaignPackages/{packageId}": {
+      "schema": { "$ref": "#/entities/CampaignPackage" },
+      "description": "Admin-managed promotional packs."
+    },
+    "/campaigns/{campaignId}": {
+      "schema": { "$ref": "#/entities/Campaign" },
+      "description": "Internal DTI promotional campaigns."
+    },
+    "/challenges/{challengeId}": {
+      "schema": { "$ref": "#/entities/Challenge" },
+      "description": "DTI music challenges."
+    },
+    "/challenges/{challengeId}/submissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/ChallengeSubmission" },
+      "description": "Challenge entries."
+    },
+    "/dtmWallets/{userId}": {
+      "schema": { "$ref": "#/entities/DtmWallet" },
+      "description": "Non-monetary DTM points wallet."
+    },
+    "/dtmTransactions/{txId}": {
+      "schema": { "$ref": "#/entities/DtmTransaction" },
+      "description": "DTM points transaction history."
+    },
+    "/paymentProfiles/{userId}": {
+      "schema": { "$ref": "#/entities/PaymentProfile" },
+      "description": "Private Wave / Mobile Money payment profile."
+    },
+    "/artistEarnings/{userId}": {
+      "schema": { "$ref": "#/entities/ArtistEarning" },
+      "description": "Artist FCFA earnings summary."
+    },
+    "/artistPayouts/{payoutId}": {
+      "schema": { "$ref": "#/entities/ArtistPayout" },
+      "description": "Artist payout requests and Wave manual confirmations."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "User financial and platform notifications."
+    },
+    "/artistApplications/{applicationId}": {
+      "schema": { "$ref": "#/entities/ArtistApplication" },
+      "description": "DTI Production talent applications."
+    },
+    "/mediaArticles/{articleId}": {
+      "schema": { "$ref": "#/entities/MediaArticle" },
+      "description": "DTI Media news and editorial interviews."
+    },
+    "/events/{eventId}": {
+      "schema": { "$ref": "#/entities/DtiEvent" },
+      "description": "DTI Events."
+    },
+    "/events/{eventId}/registrations/{regId}": {
+      "schema": { "$ref": "#/entities/EventRegistration" },
+      "description": "Event registrations."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/Report" },
+      "description": "Moderation reports."
+    },
+    "/adminSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/AdminSetting" },
+      "description": "Global financial and remuneration settings."
+    },
+    "/revenueLedger/{entryId}": {
+      "schema": { "$ref": "#/entities/RevenueLedgerEntry" },
+      "description": "Real revenue & expense ledger."
+    },
+    "/systemLogs/{logId}": {
+      "schema": { "$ref": "#/entities/SystemLog" },
+      "description": "Audit logs."
+    }
+  }
+}

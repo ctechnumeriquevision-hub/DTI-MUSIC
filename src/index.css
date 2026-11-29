@@ -1,0 +1,101 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: 'Bricolage Grotesque', system-ui, sans-serif;
+    --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+    /* Journée (Day / Light Theme) */
+    --bg-canvas: #F4F4F6;
+    --bg-surface: #FFFFFF;
+    --bg-elevated: #EAEAEF;
+    --bg-subtle: rgba(15, 23, 42, 0.05);
+    --bg-subtle-hover: rgba(15, 23, 42, 0.09);
+    --bg-header: rgba(255, 255, 255, 0.92);
+    --bg-player: rgba(255, 255, 255, 0.96);
+
+    --text-primary: #0F172A;
+    --text-secondary: #334155;
+    --text-muted: #64748B;
+
+    --border-subtle: rgba(15, 23, 42, 0.10);
+    --border-faint: rgba(15, 23, 42, 0.06);
+
+    /* Crimson Red Identity */
+    --accent: #DC2626;
+    --accent-hover: #B91C1C;
+    --accent-text: #DC2626;
+    --accent-soft: rgba(220, 38, 38, 0.10);
+    --accent-border: rgba(220, 38, 38, 0.30);
+
+    color-scheme: light;
+  }
+
+  .dark {
+    /* Nuit (Night / Dark Theme) */
+    --bg-canvas: #09090D;
+    --bg-surface: #15151D;
+    --bg-elevated: #1D1D28;
+    --bg-subtle: rgba(255, 255, 255, 0.06);
+    --bg-subtle-hover: rgba(255, 255, 255, 0.11);
+    --bg-header: rgba(9, 9, 13, 0.92);
+    --bg-player: rgba(21, 21, 29, 0.96);
+
+    --text-primary: #FFFFFF;
+    --text-secondary: #E5E7EB;
+    --text-muted: #9CA3AF;
+
+    --border-subtle: rgba(255, 255, 255, 0.08);
+    --border-faint: rgba(255, 255, 255, 0.06);
+
+    --accent: #DC2626;
+    --accent-hover: #B91C1C;
+    --accent-text: #F87171;
+    --accent-soft: rgba(220, 38, 38, 0.16);
+    --accent-border: rgba(248, 113, 113, 0.35);
+
+    color-scheme: dark;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    letter-spacing: 0.005em;
+    transition: background-color 180ms ease, color 180ms ease;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  .font-mono, .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: var(--bg-canvas);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-subtle);
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--accent);
+}

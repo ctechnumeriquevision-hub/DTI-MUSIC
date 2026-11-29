@@ -1,0 +1,6 @@
+{
+  "name": "DTI MUSIC",
+  "description": "Plateforme technologique musicale créée par Dominant Technologie Innovation (DTI) : découverte musicale, communauté d'artistes, campagnes promotionnelles internes et économie créative transparente.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
