@@ -15,7 +15,7 @@ interface TrackDetailModalProps {
 }
 
 export function TrackDetailModal({ track, playlists, onClose, onRefresh }: TrackDetailModalProps) {
-  const { firebaseUser } = useAuth();
+  const { firebaseUser, isVerifiedMember } = useAuth();
   const { currentTrack, isPlaying, playTrack, togglePlay } = usePlayer();
   const [selectedPlaylistId, setSelectedPlaylistId] = useState('');
   const [feedback, setFeedback] = useState('');
@@ -27,7 +27,7 @@ export function TrackDetailModal({ track, playlists, onClose, onRefresh }: Track
   const isCurrent = currentTrack?.id === track.id;
 
   const handleLikeTrack = async () => {
-    if (!firebaseUser?.emailVerified) {
+    if (!isVerifiedMember || !firebaseUser) {
       setFeedback('Connectez-vous pour aimer ce morceau.');
       return;
     }
@@ -46,7 +46,7 @@ export function TrackDetailModal({ track, playlists, onClose, onRefresh }: Track
   const handleShareTrack = async () => {
     try {
       await navigator.clipboard?.writeText(`${window.location.origin}/?track=${track.id}`);
-      if (firebaseUser?.emailVerified) {
+      if (isVerifiedMember) {
         await updateDoc(doc(db, 'tracks', track.id), {
           sharesCount: track.sharesCount + 1,
           updatedAt: serverTimestamp(),
@@ -60,7 +60,7 @@ export function TrackDetailModal({ track, playlists, onClose, onRefresh }: Track
   };
 
   const handleAddToPlaylist = async () => {
-    if (!selectedPlaylistId || !firebaseUser?.emailVerified) return;
+    if (!selectedPlaylistId || !isVerifiedMember) return;
     const pl = playlists.find((p) => p.id === selectedPlaylistId);
     if (!pl) return;
     if (pl.trackIds.includes(track.id)) {
@@ -80,7 +80,7 @@ export function TrackDetailModal({ track, playlists, onClose, onRefresh }: Track
   };
 
   const handleReport = async () => {
-    if (!firebaseUser?.emailVerified || !reportReason.trim()) return;
+    if (!isVerifiedMember || !firebaseUser || !reportReason.trim()) return;
     try {
       await addDoc(collection(db, 'reports'), {
         reporterId: firebaseUser.uid,

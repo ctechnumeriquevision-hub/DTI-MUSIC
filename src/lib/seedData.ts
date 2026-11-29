@@ -1,8 +1,16 @@
 import { User } from 'firebase/auth';
-import { doc, getDoc, serverTimestamp, setDoc, writeBatch } from 'firebase/firestore';
+import { collection, doc, getDoc, serverTimestamp, setDoc, writeBatch } from 'firebase/firestore';
 import { STUDIO_ASSETS } from './assets';
 import { clampStr, db, handleFirestoreError, OperationType } from './firebase';
-import { AccountType, GENERATED_COVERS } from '../types/dti';
+import {
+  AccountType,
+  ALL_PROFESSIONS,
+  AvailabilityStatus,
+  ExperienceLevel,
+  GENERATED_COVERS,
+  ProfessionCode,
+  UserRole,
+} from '../types/dti';
 
 export interface OnboardingInput {
   displayName: string;
@@ -10,7 +18,15 @@ export interface OnboardingInput {
   stageName?: string;
   city?: string;
   country: string;
+  countryCode?: string;
+  phoneNumber?: string;
+  recoveryEmail?: string;
   accountType: AccountType;
+  role?: UserRole;
+  profession?: ProfessionCode;
+  skills?: string[];
+  experienceLevel?: ExperienceLevel;
+  availability?: AvailabilityStatus;
   genre?: string;
   bio?: string;
   birthYear: number;
@@ -24,22 +40,44 @@ export async function ensureUserOnboardingDocs(user: User, input: OnboardingInpu
   const isMinor = age < 18;
   const isAdultEligible = age >= 18;
 
-  const role =
-    input.accountType === 'ARTIST' || input.accountType === 'BEATMAKER'
+  const profDef = ALL_PROFESSIONS.find((p) => p.code === input.profession);
+  const role: UserRole =
+    input.role ||
+    profDef?.userRole ||
+    (input.accountType === 'ARTIST' || input.accountType === 'BEATMAKER'
       ? 'ARTIST'
       : input.accountType === 'PRODUCER' || input.accountType === 'MUSIC_PROFESSIONAL'
         ? 'PRODUCER'
-        : 'MEMBER';
+        : 'MEMBER');
+
+  const profession: ProfessionCode =
+    input.profession ||
+    (input.accountType === 'ARTIST'
+      ? 'ARTISTE'
+      : input.accountType === 'BEATMAKER'
+        ? 'BEATMAKER'
+        : input.accountType === 'PRODUCER'
+          ? 'PRODUCTEUR'
+          : input.accountType === 'MUSIC_PROFESSIONAL'
+            ? 'MANAGER'
+            : 'SOUTIEN_FAN');
 
   const batch = writeBatch(db);
 
   const publicRef = doc(db, 'users', user.uid);
   const publicPayload: Record<string, unknown> = {
     uid: user.uid,
-    displayName: clampStr(input.displayName, 80) || 'Membre DTI',
-    username: clampStr(input.username.replace(/[^a-zA-Z0-9_.-]/g, ''), 40) || `dti_${user.uid.slice(0, 6)}`,
+    displayName: clampStr(input.displayName, 80) || 'Membre Les Dominants',
+    username: clampStr(input.username.replace(/[^a-zA-Z0-9_.-]/g, ''), 40) || `dominant_${user.uid.slice(0, 6)}`,
     accountType: input.accountType,
     role,
+    profession,
+    skills: (input.skills || []).slice(0, 20).map((s) => clampStr(s, 40)).filter(Boolean),
+    creativeDomains: input.genre?.trim() ? [clampStr(input.genre, 60)] : [],
+    experienceLevel: input.experienceLevel || 'DEBUTANT',
+    availability: input.availability || 'DISPONIBLE',
+    badges: [],
+    projectsCompletedCount: 0,
     country: clampStr(input.country, 80) || 'Côte d’Ivoire',
     followersCount: 0,
     followingCount: 0,
@@ -49,6 +87,7 @@ export async function ensureUserOnboardingDocs(user: User, input: OnboardingInpu
     updatedAt: serverTimestamp(),
   };
 
+  if (input.countryCode?.trim()) publicPayload.countryCode = clampStr(input.countryCode, 8);
   if (input.stageName?.trim()) publicPayload.stageName = clampStr(input.stageName, 80);
   if (input.city?.trim()) publicPayload.city = clampStr(input.city, 80);
   if (input.genre?.trim()) publicPayload.genre = clampStr(input.genre, 60);
@@ -58,15 +97,21 @@ export async function ensureUserOnboardingDocs(user: User, input: OnboardingInpu
   batch.set(publicRef, publicPayload);
 
   const privateRef = doc(db, 'users', user.uid, 'private', 'profile');
-  batch.set(privateRef, {
+  const privatePayload: Record<string, unknown> = {
     uid: user.uid,
-    email: clampStr(user.email || '', 200),
+    email: clampStr(user.email || `member_${user.uid}@dominants.dtimusic.app`, 200),
     birthYear: input.birthYear,
     isMinor,
     parentalConsent: Boolean(input.parentalConsent),
     termsAccepted: Boolean(input.termsAccepted),
     updatedAt: serverTimestamp(),
-  });
+  };
+  if (input.phoneNumber?.trim()) privatePayload.phoneNumber = clampStr(input.phoneNumber, 24);
+  if (input.countryCode?.trim()) privatePayload.countryCode = clampStr(input.countryCode, 8);
+  if (input.country?.trim()) privatePayload.countryName = clampStr(input.country, 80);
+  if (input.recoveryEmail?.trim()) privatePayload.recoveryEmail = clampStr(input.recoveryEmail, 200);
+
+  batch.set(privateRef, privatePayload);
 
   const dtmWalletRef = doc(db, 'dtmWallets', user.uid);
   batch.set(dtmWalletRef, {
@@ -85,6 +130,17 @@ export async function ensureUserOnboardingDocs(user: User, input: OnboardingInpu
     validatedFcfa: 0,
     paidFcfa: 0,
     updatedAt: serverTimestamp(),
+  });
+
+  const welcomeNotifRef = doc(collection(db, 'notifications'));
+  batch.set(welcomeNotifRef, {
+    userId: user.uid,
+    kind: 'SYSTEM',
+    title: 'BIENVENUE CHEZ LES DOMINANTS',
+    message:
+      'Ton profil DTI MUSIC est actif. Complète tes compétences dans Mon Profil, explore les projets ouverts et rejoins tes premières collaborations.',
+    read: false,
+    createdAt: serverTimestamp(),
   });
 
   try {
@@ -204,7 +260,7 @@ export async function seedDtiPlatformData(adminUid: string, adminName: string): 
       }
     }
 
-    // 3. Initial Internal Audio Tracks (copyright-free DTI Studio audio stems served from /api/audio/synth)
+    // 3. Initial Internal Audio Tracks
     const demoTracks = [
       {
         id: 'dti_track_afro_horizon',
@@ -363,7 +419,83 @@ export async function seedDtiPlatformData(adminUid: string, adminName: string): 
       }
     }
 
-    // 6. DTI Media Articles
+    // 6. Official Les Dominants Collaborative Projects
+    const seedProjects = [
+      {
+        id: 'dti_project_compilation_dominants',
+        title: 'Compilation Collective « Les Dominants Vol. 1 »',
+        description: 'Projet collaboratif réunissant artistes, beatmakers, ingénieurs son et graphistes pour produire un EP collectif DTI MUSIC.',
+        vision: 'Prouver qu’une équipe coordonnée de talents indépendants peut produire une œuvre de calibre professionnel.',
+        objectives: 'Finaliser 5 titres originaux, concevoir une direction visuelle unifiée et publier l’EP sur DTI MUSIC.',
+        projectType: 'EP',
+        genre: 'Afro',
+        country: 'Côte d’Ivoire',
+        city: 'Abidjan',
+        startDate: '2026-12-01',
+        endDate: '2027-02-15',
+        slotsNeeded: 6,
+        soughtProfessions: ['ARTISTE', 'BEATMAKER', 'TECHNICIEN_SON', 'GRAPHISTE_DESIGNER'],
+        requiredSkills: ['Composition Afro/Rap', 'Mixage voix', 'Design pochette'],
+        milestones: ['Sélection des maquettes', 'Sessions d’enregistrement', 'Mixage & Mastering', 'Shooting & Sortie'],
+        status: 'RECRUTEMENT',
+        recruitmentMode: 'PUBLIC',
+        visibility: 'PUBLIC',
+        collaborationTerms: 'Crédits officiels garantis sur chaque morceau et inscription au parcours Les Dominants.',
+        coverUrl: GENERATED_COVERS[0],
+      },
+      {
+        id: 'dti_project_clip_showcase',
+        title: 'Réalisation Clip & Direction Visuelle — Scène Émergente',
+        description: 'Constitution d’une équipe créative complète (réalisateur, vidéaste, styliste, danseurs, photographe) pour un clip live.',
+        vision: 'Mettre en lumière l’esthétique urbaine et créative des membres Les Dominants.',
+        objectives: 'Préparer le storyboard, les tenues de scène et capter un clip de 3 minutes haute qualité.',
+        projectType: 'Clip musical',
+        genre: 'Drill',
+        country: 'Côte d’Ivoire',
+        city: 'Abidjan',
+        startDate: '2026-12-10',
+        endDate: '2027-01-25',
+        slotsNeeded: 5,
+        soughtProfessions: ['REALISATEUR', 'CAMERAMAN_VIDEASTE', 'STYLISTE_MODE', 'PHOTOGRAPHE', 'DANSEUR_CHOREGRAPHE'],
+        requiredSkills: ['Cadrage 4K', 'Étalonnage', 'Stylisme scène'],
+        milestones: ['Moodboard & Casting', 'Repérage lieux', 'Tournage', 'Montage & Diffusion'],
+        status: 'RECRUTEMENT',
+        recruitmentMode: 'SELECTION',
+        visibility: 'PUBLIC',
+        collaborationTerms: 'Partage des crédits visuels et accompagnement DTI Production.',
+        coverUrl: STUDIO_ASSETS.eventShowcase,
+      },
+    ];
+
+    for (const pr of seedProjects) {
+      const ref = doc(db, 'projects', pr.id);
+      const snap = await getDoc(ref);
+      if (!snap.exists()) {
+        await setDoc(ref, {
+          ownerId: adminUid,
+          ownerName: adminName || 'Direction DTI Production',
+          ownerProfession: 'PRODUCTEUR',
+          ...pr,
+          membersCount: 1,
+          tasksTotal: 0,
+          tasksCompleted: 0,
+          isRemarkable: true,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        await setDoc(doc(db, 'projects', pr.id, 'members', adminUid), {
+          userId: adminUid,
+          projectId: pr.id,
+          userName: adminName || 'Direction DTI Production',
+          profession: 'PRODUCTEUR',
+          projectRole: 'MANAGER',
+          joinedAt: serverTimestamp(),
+        });
+        created++;
+      }
+    }
+
+    // 7. DTI Media Articles
     const articles = [
       {
         id: 'dti_article_launch',
@@ -371,7 +503,7 @@ export async function seedDtiPlatformData(adminUid: string, adminName: string): 
         category: 'Communiqué',
         authorName: 'Rédaction DTI Media',
         summary: 'Une infrastructure technologique dédiée aux artistes indépendants, beatmakers et professionnels de la musique.',
-        body: 'DTI MUSIC réunit la découverte musicale, les échanges communautaires authentiques, les campagnes promotionnelles transparentes en FCFA et une économie artistique gouvernée par des recettes réelles. Chaque artiste conserve la maîtrise de ses droits et bénéficie d’outils concrets pour structurer sa carrière.',
+        body: 'DTI MUSIC réunit la découverte musicale, le réseau Les Dominants, le moteur de projets collaboratifs, les campagnes promotionnelles transparentes en FCFA et une économie artistique gouvernée par des recettes réelles. Chaque créateur conserve la maîtrise de ses droits et bâtit un parcours vérifié.',
         coverUrl: GENERATED_COVERS[3],
         published: true,
       },
@@ -399,7 +531,7 @@ export async function seedDtiPlatformData(adminUid: string, adminName: string): 
       }
     }
 
-    // 7. DTI Events
+    // 8. DTI Events
     const events = [
       {
         id: 'dti_event_showcase_abidjan',

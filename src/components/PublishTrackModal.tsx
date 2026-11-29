@@ -19,7 +19,7 @@ const STUDIO_STEMS = [
 ];
 
 export function PublishTrackModal({ open, onClose, onPublished }: PublishTrackModalProps) {
-  const { firebaseUser, profile } = useAuth();
+  const { firebaseUser, profile, isVerifiedMember } = useAuth();
   const [title, setTitle] = useState('');
   const [releaseType, setReleaseType] = useState<ReleaseType>('Single');
   const [genre, setGenre] = useState<string>(MUSIC_GENRES[2]);
@@ -42,8 +42,8 @@ export function PublishTrackModal({ open, onClose, onPublished }: PublishTrackMo
       setError('Connectez-vous pour publier un morceau.');
       return;
     }
-    if (!firebaseUser.emailVerified) {
-      setError('Veuillez vérifier votre adresse email avant de publier.');
+    if (!isVerifiedMember) {
+      setError('Veuillez vérifier votre compte avant de publier.');
       return;
     }
     if (!rightsConfirmed) {

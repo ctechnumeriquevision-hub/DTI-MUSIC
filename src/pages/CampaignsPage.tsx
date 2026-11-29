@@ -13,7 +13,7 @@ interface CampaignsPageProps {
 }
 
 export function CampaignsPage({ packages, myCampaigns, myTracks, onRefresh }: CampaignsPageProps) {
-  const { firebaseUser, profile, setAuthModalOpen } = useAuth();
+  const { firebaseUser, profile, isVerifiedMember, setAuthModalOpen } = useAuth();
   const [selectedPkg, setSelectedPkg] = useState<CampaignPackage | null>(null);
   const [trackId, setTrackId] = useState('');
   const [trackTitle, setTrackTitle] = useState('');
@@ -35,7 +35,7 @@ export function CampaignsPage({ packages, myCampaigns, myTracks, onRefresh }: Ca
 
   const handleCreateCampaign = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedPkg || !firebaseUser?.emailVerified || !profile) return;
+    if (!selectedPkg || !isVerifiedMember || !firebaseUser || !profile) return;
 
     setBusy(true);
     setNotice('');

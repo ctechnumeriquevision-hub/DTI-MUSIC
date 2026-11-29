@@ -32,7 +32,7 @@ interface WalletPageProps {
 }
 
 export function WalletPage({ adminSettings }: WalletPageProps) {
-  const { firebaseUser, profile, setAuthModalOpen } = useAuth();
+  const { firebaseUser, profile, isVerifiedMember, setAuthModalOpen } = useAuth();
 
   const [dtmWallet, setDtmWallet] = useState<DtmWallet | null>(null);
   const [dtmTxs, setDtmTxs] = useState<DtmTransaction[]>([]);
@@ -129,8 +129,8 @@ export function WalletPage({ adminSettings }: WalletPageProps) {
     e.preventDefault();
     setError('');
     setFeedback('');
-    if (!firebaseUser.emailVerified) {
-      setError('Votre email doit être vérifié avant d’enregistrer vos informations de paiement.');
+    if (!isVerifiedMember) {
+      setError('Votre compte doit être actif et vérifié avant d’enregistrer vos informations de paiement.');
       return;
     }
     if (paymentNumber.trim() !== confirmNumber.trim()) {

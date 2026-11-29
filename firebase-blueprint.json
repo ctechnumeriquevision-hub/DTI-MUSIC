@@ -2,7 +2,7 @@
   "entities": {
     "UserPublic": {
       "title": "UserPublic",
-      "description": "Public profile for members, artists, beatmakers, producers, and industry professionals (no PII).",
+      "description": "Public profile for Les Dominants members, artists, managers, producers, and creative professionals (no PII).",
       "type": "object",
       "properties": {
         "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -10,9 +10,20 @@
         "username": { "type": "string", "minLength": 2, "maxLength": 40, "pattern": "^[a-zA-Z0-9_.\\-]+$" },
         "stageName": { "type": "string", "maxLength": 80 },
         "accountType": { "type": "string", "enum": ["FAN", "ARTIST", "PRODUCER", "BEATMAKER", "MUSIC_PROFESSIONAL"] },
-        "role": { "type": "string", "enum": ["MEMBER", "ARTIST", "PRODUCER", "MODERATOR", "ADMIN", "SUPER_ADMIN"] },
+        "role": { "type": "string", "enum": ["MEMBER", "ARTIST", "PRODUCER", "MANAGER", "MODERATOR", "ADMIN", "SUPER_ADMIN"] },
+        "profession": { "type": "string", "maxLength": 40 },
+        "skills": { "type": "array" },
+        "creativeDomains": { "type": "array" },
+        "experienceLevel": { "type": "string", "enum": ["DEBUTANT", "INTERMEDIAIRE", "CONFIRME", "EXPERT"] },
+        "availability": { "type": "string", "enum": ["DISPONIBLE", "EN_PROJET", "SUR_INVITATION", "INDISPONIBLE"] },
+        "portfolioLinks": { "type": "array" },
+        "badges": { "type": "array" },
+        "projectsCompletedCount": { "type": "number" },
+        "averageRating": { "type": "number" },
+        "reviewsCount": { "type": "number" },
         "city": { "type": "string", "maxLength": 80 },
         "country": { "type": "string", "maxLength": 80 },
+        "countryCode": { "type": "string", "maxLength": 8 },
         "genre": { "type": "string", "maxLength": 60 },
         "bio": { "type": "string", "maxLength": 600 },
         "photoURL": { "type": "string", "maxLength": 500 },
@@ -32,11 +43,15 @@
     },
     "UserPrivate": {
       "title": "UserPrivate",
-      "description": "Isolated PII document for user email, age eligibility, and consent records.",
+      "description": "Isolated PII document for user email, phone number, country metadata, age eligibility, and consent records.",
       "type": "object",
       "properties": {
         "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "phoneNumber": { "type": "string", "maxLength": 24 },
+        "countryCode": { "type": "string", "maxLength": 8 },
+        "countryName": { "type": "string", "maxLength": 80 },
+        "recoveryEmail": { "type": "string", "maxLength": 200 },
         "birthYear": { "type": "number" },
         "isMinor": { "type": "boolean" },
         "parentalConsent": { "type": "boolean" },
@@ -55,6 +70,210 @@
         "grantedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "role", "grantedAt"]
+    },
+    "Project": {
+      "title": "Project",
+      "description": "Creative and musical project in the Les Dominants project engine.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "ownerProfession": { "type": "string", "maxLength": 60 },
+        "title": { "type": "string", "minLength": 3, "maxLength": 140 },
+        "coverUrl": { "type": "string", "maxLength": 500 },
+        "description": { "type": "string", "minLength": 10, "maxLength": 2000 },
+        "vision": { "type": "string", "maxLength": 1000 },
+        "objectives": { "type": "string", "maxLength": 1000 },
+        "projectType": { "type": "string", "enum": ["Clip musical", "Single", "EP", "Album", "Campagne promotionnelle", "Concert / Showcase", "Direction artistique", "Création de contenu", "Production complète"] },
+        "genre": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "country": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "city": { "type": "string", "maxLength": 80 },
+        "startDate": { "type": "string", "maxLength": 40 },
+        "endDate": { "type": "string", "maxLength": 40 },
+        "indicativeBudgetFcfa": { "type": "number" },
+        "slotsNeeded": { "type": "number" },
+        "soughtProfessions": { "type": "array" },
+        "requiredSkills": { "type": "array" },
+        "milestones": { "type": "array" },
+        "status": { "type": "string", "enum": ["OUVERT", "RECRUTEMENT", "EN_COURS", "EN_PAUSE", "TERMINE", "ANNULE"] },
+        "recruitmentMode": { "type": "string", "enum": ["PUBLIC", "INVITATION", "SELECTION"] },
+        "visibility": { "type": "string", "enum": ["PUBLIC", "PRIVATE"] },
+        "collaborationTerms": { "type": "string", "maxLength": 800 },
+        "membersCount": { "type": "number" },
+        "tasksTotal": { "type": "number" },
+        "tasksCompleted": { "type": "number" },
+        "isRemarkable": { "type": "boolean" },
+        "dtiNote": { "type": "string", "maxLength": 800 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "ownerName", "title", "description", "vision", "objectives", "projectType", "genre", "country", "startDate", "slotsNeeded", "soughtProfessions", "requiredSkills", "milestones", "status", "recruitmentMode", "visibility", "membersCount", "tasksTotal", "tasksCompleted", "createdAt", "updatedAt"]
+    },
+    "ProjectMember": {
+      "title": "ProjectMember",
+      "description": "Confirmed participant in a project workspace.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "profession": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "projectRole": { "type": "string", "enum": ["MANAGER", "MEMBRE", "DIRECTEUR_ARTISTIQUE", "OBSERVATEUR"] },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "projectId", "userName", "profession", "projectRole", "joinedAt"]
+    },
+    "ProjectTask": {
+      "title": "ProjectTask",
+      "description": "Task inside a collaborative project workspace.",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "description": { "type": "string", "maxLength": 800 },
+        "assigneeId": { "type": "string", "maxLength": 128 },
+        "assigneeName": { "type": "string", "maxLength": 100 },
+        "deadline": { "type": "string", "maxLength": 40 },
+        "priority": { "type": "string", "enum": ["BASSE", "NORMALE", "HAUTE", "URGENTE"] },
+        "status": { "type": "string", "enum": ["A_FAIRE", "EN_COURS", "EN_ATTENTE", "A_VALIDER", "TERMINE"] },
+        "lastComment": { "type": "string", "maxLength": 500 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["projectId", "title", "priority", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "ProjectMessage": {
+      "title": "ProjectMessage",
+      "description": "Private team message inside a project workspace.",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "authorProfession": { "type": "string", "maxLength": 60 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "pinned": { "type": "boolean" },
+        "attachmentUrl": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["projectId", "authorId", "authorName", "content", "pinned", "createdAt"]
+    },
+    "ProjectFile": {
+      "title": "ProjectFile",
+      "description": "Authorized file/demo/visual reference shared inside a project workspace.",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uploaderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uploaderName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "fileType": { "type": "string", "enum": ["AUDIO_DEMO", "IMAGE_CONCEPT", "VIDEO_REF", "DOCUMENT", "LIEN_AUTORISE"] },
+        "url": { "type": "string", "minLength": 5, "maxLength": 600 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "rightsConfirmed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["projectId", "uploaderId", "uploaderName", "title", "fileType", "url", "rightsConfirmed", "createdAt"]
+    },
+    "ProjectSupportRequest": {
+      "title": "ProjectSupportRequest",
+      "description": "Official DTI strategic/production mentorship request from a project workspace.",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectTitle": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "requesterId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "requesterName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "needType": { "type": "string", "enum": ["ORIENTATION_STRATEGIQUE", "DIRECTION_ARTISTIQUE", "PRODUCTION_STUDIO", "FINANCEMENT_SPONSORING", "MISE_EN_RESEAU"] },
+        "message": { "type": "string", "minLength": 10, "maxLength": 1500 },
+        "status": { "type": "string", "enum": ["SUBMITTED", "IN_REVIEW", "ADVISED", "CLOSED"] },
+        "adminRecommendation": { "type": "string", "maxLength": 1500 },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["projectId", "projectTitle", "requesterId", "requesterName", "needType", "message", "status", "createdAt", "updatedAt"]
+    },
+    "ProjectApplication": {
+      "title": "ProjectApplication",
+      "description": "Candidate application to join a project.",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectTitle": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "projectOwnerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "applicantId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "applicantName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "applicantProfession": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "desiredRole": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "motivation": { "type": "string", "minLength": 5, "maxLength": 1200 },
+        "portfolioUrl": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["PENDING", "ACCEPTED", "REJECTED", "ON_HOLD", "INFO_REQUESTED"] },
+        "managerNote": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["projectId", "projectTitle", "projectOwnerId", "applicantId", "applicantName", "applicantProfession", "desiredRole", "motivation", "status", "createdAt", "updatedAt"]
+    },
+    "ProjectInvitation": {
+      "title": "ProjectInvitation",
+      "description": "Direct collaboration proposal or project invitation between members (explicit consent required).",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "senderProfession": { "type": "string", "maxLength": 60 },
+        "recipientId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recipientName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "kind": { "type": "string", "enum": ["DIRECT_COLLAB", "PROJECT_INVITE"] },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "projectTitle": { "type": "string", "maxLength": 140 },
+        "proposedRole": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "message": { "type": "string", "minLength": 5, "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["PENDING", "ACCEPTED", "DECLINED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderId", "senderName", "recipientId", "recipientName", "kind", "proposedRole", "message", "status", "createdAt", "updatedAt"]
+    },
+    "ProjectReview": {
+      "title": "ProjectReview",
+      "description": "Verified post-project member evaluation (strictly 1 per reviewer-target-project).",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectTitle": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "reviewerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reviewerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "targetUserId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetUserName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "communicationScore": { "type": "number" },
+        "commitmentScore": { "type": "number" },
+        "creativityScore": { "type": "number" },
+        "professionalismScore": { "type": "number" },
+        "overallScore": { "type": "number" },
+        "comment": { "type": "string", "minLength": 5, "maxLength": 800 },
+        "responseText": { "type": "string", "maxLength": 600 },
+        "reported": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["projectId", "projectTitle", "reviewerId", "reviewerName", "targetUserId", "targetUserName", "communicationScore", "commitmentScore", "creativityScore", "professionalismScore", "overallScore", "comment", "reported", "createdAt"]
+    },
+    "Achievement": {
+      "title": "Achievement",
+      "description": "Official Les Dominants distinction and badge awarded by DTI Admin.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "badgeCode": { "type": "string", "enum": ["TALENT_EMERGENT", "PROJET_REMARQUABLE", "MANAGER_DE_CONFIANCE", "COLLABORATEUR_EXEMPLAIRE", "ARTISTE_EN_PROGRESSION", "CREATIF_DTI", "DOMINANT_DE_L_ANNEE", "SELECTION_DTI"] },
+        "title": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "reason": { "type": "string", "minLength": 5, "maxLength": 400 },
+        "awardedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userName", "badgeCode", "title", "reason", "awardedBy", "createdAt"]
     },
     "Track": {
       "title": "Track",
@@ -336,11 +555,11 @@
     },
     "Notification": {
       "title": "Notification",
-      "description": "Financial, moderation, and community notification.",
+      "description": "Financial, project, collaboration, evaluation, badge, and community notification.",
       "type": "object",
       "properties": {
         "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "kind": { "type": "string", "enum": ["PAYOUT_PENDING", "PAYOUT_APPROVED", "PAYOUT_PAID", "PAYOUT_REJECTED", "REMUNERATION_UPDATE", "COMMUNITY", "SYSTEM"] },
+        "kind": { "type": "string", "enum": ["PAYOUT_PENDING", "PAYOUT_APPROVED", "PAYOUT_PAID", "PAYOUT_REJECTED", "REMUNERATION_UPDATE", "COMMUNITY", "PROJECT_APPLICATION", "PROJECT_INVITE", "PROJECT_MESSAGE", "PROJECT_TASK", "PROJECT_SUPPORT", "EVALUATION", "BADGE_AWARDED", "SYSTEM"] },
         "title": { "type": "string", "minLength": 2, "maxLength": 140 },
         "message": { "type": "string", "minLength": 2, "maxLength": 1000 },
         "reference": { "type": "string", "maxLength": 80 },
@@ -416,11 +635,11 @@
     },
     "Report": {
       "title": "Report",
-      "description": "Content or user moderation report.",
+      "description": "Content, review, project, or user moderation report.",
       "type": "object",
       "properties": {
         "reporterId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "targetType": { "type": "string", "enum": ["POST", "TRACK", "EXTERNAL_MEDIA", "USER", "COMMENT"] },
+        "targetType": { "type": "string", "enum": ["POST", "TRACK", "EXTERNAL_MEDIA", "USER", "COMMENT", "REVIEW", "PROJECT"] },
         "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
         "reason": { "type": "string", "minLength": 3, "maxLength": 500 },
         "status": { "type": "string", "enum": ["OPEN", "REVIEWED", "RESOLVED", "DISMISSED"] },
@@ -488,6 +707,46 @@
     "/admins/{userId}": {
       "schema": { "$ref": "#/entities/AdminRole" },
       "description": "Trusted admin/moderator role assignments."
+    },
+    "/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/Project" },
+      "description": "Creative & musical projects."
+    },
+    "/projects/{projectId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/ProjectMember" },
+      "description": "Confirmed project members."
+    },
+    "/projects/{projectId}/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/ProjectTask" },
+      "description": "Project workspace tasks."
+    },
+    "/projects/{projectId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ProjectMessage" },
+      "description": "Project workspace messages."
+    },
+    "/projects/{projectId}/files/{fileId}": {
+      "schema": { "$ref": "#/entities/ProjectFile" },
+      "description": "Authorized project references and files."
+    },
+    "/projects/{projectId}/supportRequests/{reqId}": {
+      "schema": { "$ref": "#/entities/ProjectSupportRequest" },
+      "description": "Official DTI mentorship and production support requests."
+    },
+    "/projectApplications/{applicationId}": {
+      "schema": { "$ref": "#/entities/ProjectApplication" },
+      "description": "Candidate applications to projects."
+    },
+    "/projectInvitations/{invitationId}": {
+      "schema": { "$ref": "#/entities/ProjectInvitation" },
+      "description": "Direct collaboration proposals & project invitations."
+    },
+    "/projectReviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/ProjectReview" },
+      "description": "Verified post-project member evaluations."
+    },
+    "/achievements/{achievementId}": {
+      "schema": { "$ref": "#/entities/Achievement" },
+      "description": "Les Dominants official badges and awards."
     },
     "/tracks/{trackId}": {
       "schema": { "$ref": "#/entities/Track" },

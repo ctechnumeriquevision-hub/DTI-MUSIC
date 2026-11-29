@@ -1,10 +1,23 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { collection, doc, getDoc, getDocs, orderBy, query, where } from 'firebase/firestore';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  onSnapshot,
+  orderBy,
+  query,
+  where,
+} from 'firebase/firestore';
+import {
+  Bell,
   Compass,
+  Crown,
+  FolderKanban,
   Globe2,
   LogOut,
   Megaphone,
+  Menu,
   Monitor,
   Moon,
   Shield,
@@ -12,11 +25,13 @@ import {
   User as UserIcon,
   Users,
   Wallet,
+  X,
 } from 'lucide-react';
 import { AudioPlayerBar } from './components/AudioPlayerBar';
 import { AuthModal } from './components/AuthModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ImportExternalModal } from './components/ImportExternalModal';
+import { NotificationsModal } from './components/NotificationsModal';
 import { PublishTrackModal } from './components/PublishTrackModal';
 import { TrackDetailModal } from './components/TrackDetailModal';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
@@ -29,22 +44,38 @@ import { CampaignsPage } from './pages/CampaignsPage';
 import { CommunityPage } from './pages/CommunityPage';
 import { DiscoveryPage } from './pages/DiscoveryPage';
 import { EcosystemPage } from './pages/EcosystemPage';
+import { HallOfFamePage } from './pages/HallOfFamePage';
+import { ProjectsPage } from './pages/ProjectsPage';
+import { TalentsPage } from './pages/TalentsPage';
 import { WalletPage } from './pages/WalletPage';
 import {
+  Achievement,
   AdminSettings,
   Campaign,
   CampaignPackage,
   Challenge,
   DtiEvent,
+  DtiNotification,
   ExternalMedia,
   MediaArticle,
   Playlist,
   Post,
+  Project,
   Track,
   UserPublic,
 } from './types/dti';
 
-type PageView = 'discovery' | 'community' | 'campaigns' | 'ecosystem' | 'wallet' | 'artist' | 'admin';
+type PageView =
+  | 'discovery'
+  | 'projects'
+  | 'talents'
+  | 'community'
+  | 'campaigns'
+  | 'ecosystem'
+  | 'halloffame'
+  | 'wallet'
+  | 'artist'
+  | 'admin';
 
 function DtiMusicShell() {
   const { firebaseUser, profile, isAdmin, setAuthModalOpen, signOutUser } = useAuth();
@@ -56,6 +87,8 @@ function DtiMusicShell() {
   const [selectedTrack, setSelectedTrack] = useState<Track | null>(null);
   const [publishOpen, setPublishOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [loading, setLoading] = useState(true);
   const [tracks, setTracks] = useState<Track[]>([]);
@@ -63,6 +96,9 @@ function DtiMusicShell() {
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [posts, setPosts] = useState<Post[]>([]);
   const [artists, setArtists] = useState<UserPublic[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [achievements, setAchievements] = useState<Achievement[]>([]);
+  const [notifications, setNotifications] = useState<DtiNotification[]>([]);
   const [packages, setPackages] = useState<CampaignPackage[]>([]);
   const [activeCampaigns, setActiveCampaigns] = useState<Campaign[]>([]);
   const [myCampaigns, setMyCampaigns] = useState<Campaign[]>([]);
@@ -80,6 +116,8 @@ function DtiMusicShell() {
         playlistsSnap,
         postsSnap,
         usersSnap,
+        publicProjectsSnap,
+        achievementsSnap,
         pkgSnap,
         activeCampSnap,
         challengesSnap,
@@ -98,6 +136,10 @@ function DtiMusicShell() {
           () => null
         ),
         getDocs(collection(db, 'users')).catch(() => null),
+        getDocs(query(collection(db, 'projects'), where('visibility', '==', 'PUBLIC'), orderBy('createdAt', 'desc'))).catch(
+          () => null
+        ),
+        getDocs(query(collection(db, 'achievements'), orderBy('createdAt', 'desc'))).catch(() => null),
         getDocs(query(collection(db, 'campaignPackages'), where('status', '==', 'ACTIVE'))).catch(() => null),
         getDocs(query(collection(db, 'campaigns'), where('status', '==', 'ACTIVE'))).catch(() => null),
         getDocs(query(collection(db, 'challenges'), orderBy('createdAt', 'desc'))).catch(() => null),
@@ -130,6 +172,29 @@ function DtiMusicShell() {
       }
       if (postsSnap) setPosts(postsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Post, 'id'>) })));
       if (usersSnap) setArtists(usersSnap.docs.map((d) => d.data() as UserPublic));
+      if (achievementsSnap) {
+        setAchievements(achievementsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Achievement, 'id'>) })));
+      }
+
+      // Merge public projects + user-owned private projects
+      const mergedProjects = new Map<string, Project>();
+      if (publicProjectsSnap) {
+        publicProjectsSnap.docs.forEach((d) =>
+          mergedProjects.set(d.id, { id: d.id, ...(d.data() as Omit<Project, 'id'>) })
+        );
+      }
+      if (firebaseUser) {
+        const myProjectsSnap = await getDocs(
+          query(collection(db, 'projects'), where('ownerId', '==', firebaseUser.uid))
+        ).catch(() => null);
+        if (myProjectsSnap) {
+          myProjectsSnap.docs.forEach((d) =>
+            mergedProjects.set(d.id, { id: d.id, ...(d.data() as Omit<Project, 'id'>) })
+          );
+        }
+      }
+      setProjects(Array.from(mergedProjects.values()));
+
       if (pkgSnap) setPackages(pkgSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<CampaignPackage, 'id'>) })));
       if (activeCampSnap) {
         setActiveCampaigns(activeCampSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Campaign, 'id'>) })));
@@ -162,20 +227,80 @@ function DtiMusicShell() {
     void fetchPlatformData();
   }, [fetchPlatformData]);
 
+  // Real-time notifications listener for signed-in users
+  useEffect(() => {
+    if (!firebaseUser) {
+      setNotifications([]);
+      return;
+    }
+    const q = query(
+      collection(db, 'notifications'),
+      where('userId', '==', firebaseUser.uid),
+      orderBy('createdAt', 'desc')
+    );
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        setNotifications(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<DtiNotification, 'id'>) })));
+      },
+      () => {
+        setNotifications([]);
+      }
+    );
+    return () => unsub();
+  }, [firebaseUser]);
+
   useEffect(() => {
     mainScrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
   }, [view, selectedArtistId]);
 
+  const myProjects = useMemo(
+    () => (firebaseUser ? projects.filter((p) => p.ownerId === firebaseUser.uid) : []),
+    [projects, firebaseUser]
+  );
+
+  const unreadCount = useMemo(
+    () => notifications.filter((n) => !n.read).length,
+    [notifications]
+  );
+
   const openArtistProfile = (uid: string) => {
     setSelectedArtistId(uid);
     setView('artist');
+    setMobileMenuOpen(false);
   };
 
-  const navItems: Array<{ id: PageView; label: string }> = [
+  const navigateTo = (nextView: PageView) => {
+    setView(nextView);
+    setMobileMenuOpen(false);
+  };
+
+  const handlePostLoginRedirect = (signedProfile: UserPublic | null) => {
+    if (!signedProfile) return;
+    if ((signedProfile.role === 'ADMIN' || signedProfile.role === 'SUPER_ADMIN') && firebaseUser?.emailVerified) {
+      setView('admin');
+      return;
+    }
+    if (signedProfile.role === 'MANAGER' || signedProfile.role === 'PRODUCER') {
+      setView('projects');
+      return;
+    }
+    if (signedProfile.role === 'ARTIST') {
+      setSelectedArtistId(signedProfile.uid);
+      setView('artist');
+      return;
+    }
+    setView('discovery');
+  };
+
+  const desktopNavItems: Array<{ id: PageView; label: string }> = [
     { id: 'discovery', label: 'Découverte' },
-    { id: 'community', label: 'Communauté' },
-    { id: 'campaigns', label: 'Campagnes' },
+    { id: 'projects', label: 'Projets' },
+    { id: 'talents', label: 'Talents' },
+    { id: 'community', label: 'Social' },
     { id: 'ecosystem', label: 'Écosystème' },
+    { id: 'halloffame', label: 'Hall of Fame' },
+    { id: 'campaigns', label: 'Campagnes' },
     { id: 'wallet', label: 'Portefeuille' },
   ];
 
@@ -185,15 +310,23 @@ function DtiMusicShell() {
     { id: 'auto', label: 'Auto', icon: Monitor },
   ];
 
+  const isSecondaryView =
+    view === 'campaigns' ||
+    view === 'ecosystem' ||
+    view === 'halloffame' ||
+    view === 'wallet' ||
+    view === 'artist' ||
+    view === 'admin';
+
   return (
     <div className="fixed inset-0 h-[100dvh] w-full overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)] flex flex-col transition-colors duration-200">
-      {/* Top Bar Contract: 3 clean zones separated by gap-8 */}
+      {/* Top Bar Contract: 3 clean zones */}
       <header className="shrink-0 z-30 bg-[var(--bg-header)] backdrop-blur-md border-b border-[var(--border-subtle)] pt-[env(safe-area-inset-top)]">
-        <div className="max-w-7xl mx-auto pl-[max(0.875rem,env(safe-area-inset-left))] pr-[max(0.875rem,env(safe-area-inset-right))] sm:px-6 h-13 sm:h-16 flex items-center justify-between gap-4 sm:gap-8">
+        <div className="max-w-7xl mx-auto pl-[max(0.875rem,env(safe-area-inset-left))] pr-[max(0.875rem,env(safe-area-inset-right))] sm:px-6 h-13 sm:h-16 flex items-center justify-between gap-3 sm:gap-6">
           {/* Zone 1: Single-element Wordmark */}
           <button
             type="button"
-            onClick={() => setView('discovery')}
+            onClick={() => navigateTo('discovery')}
             className="text-base sm:text-lg font-display font-bold tracking-tight text-[var(--text-primary)] whitespace-nowrap shrink-0 flex items-center gap-2 min-h-[40px]"
           >
             <span className="w-2.5 h-2.5 rounded-full bg-[var(--accent)] inline-block shrink-0" />
@@ -201,14 +334,14 @@ function DtiMusicShell() {
           </button>
 
           {/* Zone 2: Concise single-line nav links */}
-          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-[var(--text-muted)]">
-            {navItems.map((item) => {
+          <nav className="hidden lg:flex items-center gap-4 xl:gap-5 text-xs xl:text-sm font-medium text-[var(--text-muted)]">
+            {desktopNavItems.map((item) => {
               const active = view === item.id;
               return (
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setView(item.id)}
+                  onClick={() => navigateTo(item.id)}
                   className={`whitespace-nowrap shrink-0 transition-colors py-1 ${
                     active
                       ? 'text-[var(--text-primary)] border-b-2 border-[var(--accent)]'
@@ -222,7 +355,7 @@ function DtiMusicShell() {
             {isAdmin && (
               <button
                 type="button"
-                onClick={() => setView('admin')}
+                onClick={() => navigateTo('admin')}
                 className={`whitespace-nowrap shrink-0 transition-colors py-1 inline-flex items-center gap-1 ${
                   view === 'admin'
                     ? 'text-[var(--accent-text)] border-b-2 border-[var(--accent)]'
@@ -234,25 +367,40 @@ function DtiMusicShell() {
             )}
           </nav>
 
-          {/* Zone 3: Primary Action / Account */}
-          <div className="flex items-center gap-2 shrink-0">
+          {/* Zone 3: Primary Action / Notifications / Account */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {firebaseUser ? (
-              <div className="flex items-center gap-1.5 sm:gap-2">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setNotificationsOpen(true)}
+                  aria-label="Notifications"
+                  className="relative min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle-hover)] border border-[var(--border-subtle)] text-[var(--text-primary)] transition-colors shrink-0"
+                >
+                  <Bell className="w-4 h-4" />
+                  {unreadCount > 0 && (
+                    <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[var(--accent)] text-white text-[10px] font-mono font-bold flex items-center justify-center">
+                      {unreadCount > 9 ? '9+' : unreadCount}
+                    </span>
+                  )}
+                </button>
+
                 <button
                   type="button"
                   onClick={() => openArtistProfile(firebaseUser.uid)}
-                  className="inline-flex items-center gap-2 px-3 sm:px-3.5 min-h-[40px] sm:min-h-[36px] rounded-xl bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle-hover)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-primary)] whitespace-nowrap shrink-0 transition-colors"
+                  className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 min-h-[38px] rounded-xl bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle-hover)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-primary)] whitespace-nowrap shrink-0 transition-colors"
                 >
                   <UserIcon className="w-3.5 h-3.5 text-[var(--accent-text)] shrink-0" />
-                  <span className="max-w-[96px] sm:max-w-[120px] truncate">
+                  <span className="max-w-[84px] sm:max-w-[115px] truncate">
                     {profile?.stageName || profile?.displayName || 'Mon profil'}
                   </span>
                 </button>
+
                 <button
                   type="button"
                   onClick={() => signOutUser()}
                   aria-label="Se déconnecter"
-                  className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors"
+                  className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors"
                 >
                   <LogOut className="w-4 h-4" />
                 </button>
@@ -261,7 +409,7 @@ function DtiMusicShell() {
               <button
                 type="button"
                 onClick={() => setAuthModalOpen(true)}
-                className="px-4 min-h-[40px] sm:min-h-[36px] rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
+                className="px-4 min-h-[38px] rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
               >
                 Connexion
               </button>
@@ -281,7 +429,7 @@ function DtiMusicShell() {
             <p className="text-xs text-[var(--text-muted)] flex items-center gap-2">
               <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent)] inline-block shrink-0" />
               <span>
-                <span className="hidden sm:inline">Ambiance active : </span>
+                <span className="hidden sm:inline">Les Dominants · Ambiance active : </span>
                 <strong className="text-[var(--text-primary)] font-medium">
                   {resolvedTheme === 'light' ? 'Journée' : 'Nuit'}
                 </strong>
@@ -291,117 +439,155 @@ function DtiMusicShell() {
               </span>
             </p>
 
-          <div
-            role="group"
-            aria-label="Sélecteur de thème Journée et Nuit"
-            className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)]"
-          >
-            {themeOptions.map((opt) => {
-              const Icon = opt.icon;
-              const selected = mode === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setMode(opt.id)}
-                  aria-pressed={selected}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                    selected
-                      ? 'bg-[var(--accent)] text-white'
-                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
-                  }`}
-                >
-                  <Icon className="w-3.5 h-3.5" />
-                  <span>{opt.label}</span>
-                </button>
-              );
-            })}
+            <div
+              role="group"
+              aria-label="Sélecteur de thème Journée et Nuit"
+              className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)]"
+            >
+              {themeOptions.map((opt) => {
+                const Icon = opt.icon;
+                const selected = mode === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setMode(opt.id)}
+                    aria-pressed={selected}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                      selected
+                        ? 'bg-[var(--accent)] text-white'
+                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                    <span>{opt.label}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
 
-        {view === 'discovery' && (
-          <DiscoveryPage
-            tracks={tracks}
-            externalMedia={externalMedia}
-            playlists={playlists}
-            artists={artists}
-            activeCampaigns={activeCampaigns}
-            loading={loading}
-            onSelectTrack={setSelectedTrack}
-            onSelectArtist={openArtistProfile}
-            onOpenPublish={() => setPublishOpen(true)}
-            onOpenImport={() => setImportOpen(true)}
-            onRefresh={fetchPlatformData}
-          />
-        )}
+          {view === 'discovery' && (
+            <DiscoveryPage
+              tracks={tracks}
+              externalMedia={externalMedia}
+              playlists={playlists}
+              artists={artists}
+              activeCampaigns={activeCampaigns}
+              loading={loading}
+              onSelectTrack={setSelectedTrack}
+              onSelectArtist={openArtistProfile}
+              onOpenPublish={() => setPublishOpen(true)}
+              onOpenImport={() => setImportOpen(true)}
+              onRefresh={fetchPlatformData}
+            />
+          )}
 
-        {view === 'community' && (
-          <CommunityPage
-            posts={posts}
-            tracks={tracks}
-            onSelectArtist={openArtistProfile}
-            onRefresh={fetchPlatformData}
-          />
-        )}
+          {view === 'projects' && (
+            <ProjectsPage
+              projects={projects}
+              onSelectArtist={openArtistProfile}
+              onRefresh={fetchPlatformData}
+            />
+          )}
 
-        {view === 'campaigns' && (
-          <CampaignsPage
-            packages={packages}
-            myCampaigns={myCampaigns}
-            myTracks={tracks.filter((t) => t.artistId === firebaseUser?.uid)}
-            onRefresh={fetchPlatformData}
-          />
-        )}
+          {view === 'talents' && (
+            <TalentsPage
+              talents={artists}
+              myProjects={myProjects}
+              onSelectArtist={openArtistProfile}
+              onRefresh={fetchPlatformData}
+            />
+          )}
 
-        {view === 'ecosystem' && (
-          <EcosystemPage
-            challenges={challenges}
-            articles={articles}
-            events={events}
-            myTracks={tracks.filter((t) => t.artistId === firebaseUser?.uid)}
-            onRefresh={fetchPlatformData}
-          />
-        )}
+          {view === 'community' && (
+            <CommunityPage
+              posts={posts}
+              tracks={tracks}
+              onSelectArtist={openArtistProfile}
+              onRefresh={fetchPlatformData}
+            />
+          )}
 
-        {view === 'wallet' && <WalletPage adminSettings={adminSettings} />}
+          {view === 'campaigns' && (
+            <CampaignsPage
+              packages={packages}
+              myCampaigns={myCampaigns}
+              myTracks={tracks.filter((t) => t.artistId === firebaseUser?.uid)}
+              onRefresh={fetchPlatformData}
+            />
+          )}
 
-        {view === 'artist' && selectedArtistId && (
-          <ArtistProfilePage
-            artistId={selectedArtistId}
-            tracks={tracks}
-            externalMedia={externalMedia}
-            posts={posts}
-            campaigns={activeCampaigns}
-            onOpenPublish={() => setPublishOpen(true)}
-            onOpenImport={() => setImportOpen(true)}
-            onNavigateWallet={() => setView('wallet')}
-            onSelectTrack={setSelectedTrack}
-            onRefresh={fetchPlatformData}
-          />
-        )}
+          {view === 'ecosystem' && (
+            <EcosystemPage
+              challenges={challenges}
+              articles={articles}
+              events={events}
+              myTracks={tracks.filter((t) => t.artistId === firebaseUser?.uid)}
+              onRefresh={fetchPlatformData}
+              onNavigateHallOfFame={() => navigateTo('halloffame')}
+              onNavigateProjects={() => navigateTo('projects')}
+            />
+          )}
 
-        {view === 'admin' && (
-          <AdminPage
-            users={artists}
-            tracks={tracks}
-            packages={packages}
-            adminSettings={adminSettings}
-            onRefresh={fetchPlatformData}
-          />
-        )}
+          {view === 'halloffame' && (
+            <HallOfFamePage
+              users={artists}
+              tracks={tracks}
+              projects={projects}
+              achievements={achievements}
+              onSelectArtist={openArtistProfile}
+              onNavigateProjects={() => navigateTo('projects')}
+            />
+          )}
+
+          {view === 'wallet' && <WalletPage adminSettings={adminSettings} />}
+
+          {view === 'artist' && selectedArtistId && (
+            <ArtistProfilePage
+              artistId={selectedArtistId}
+              tracks={tracks}
+              externalMedia={externalMedia}
+              posts={posts}
+              campaigns={activeCampaigns}
+              projects={projects}
+              myProjects={myProjects}
+              achievements={achievements}
+              onOpenPublish={() => setPublishOpen(true)}
+              onOpenImport={() => setImportOpen(true)}
+              onNavigateWallet={() => navigateTo('wallet')}
+              onNavigateProjects={() => navigateTo('projects')}
+              onSelectTrack={setSelectedTrack}
+              onRefresh={fetchPlatformData}
+            />
+          )}
+
+          {view === 'admin' && (
+            <AdminPage
+              users={artists}
+              tracks={tracks}
+              packages={packages}
+              adminSettings={adminSettings}
+              onRefresh={fetchPlatformData}
+            />
+          )}
+
           {/* Quiet Institutional Footer */}
           <footer className="border-t border-[var(--border-faint)] pt-6 mt-10 pb-2">
             <div className="flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[var(--text-muted)] text-center sm:text-left">
-              <p>Dominant Technologie Innovation (DTI) — DTI MUSIC · Discover. Connect. Create. Rise.</p>
-              <div className="flex items-center gap-4">
-                <button type="button" onClick={() => setView('ecosystem')} className="hover:text-[var(--text-primary)] py-1">
-                  DTI Production
+              <p>Dominant Technologie Innovation (DTI) — DTI MUSIC · Les Dominants · Discover. Connect. Create. Rise.</p>
+              <div className="flex flex-wrap items-center justify-center gap-4">
+                <button type="button" onClick={() => navigateTo('projects')} className="hover:text-[var(--text-primary)] py-1">
+                  Projets & Collabs
                 </button>
-                <button type="button" onClick={() => setView('ecosystem')} className="hover:text-[var(--text-primary)] py-1">
-                  DTI Media
+                <button type="button" onClick={() => navigateTo('talents')} className="hover:text-[var(--text-primary)] py-1">
+                  Talents
                 </button>
-                <button type="button" onClick={() => setView('ecosystem')} className="hover:text-[var(--text-primary)] py-1">
-                  DTI Events
+                <button type="button" onClick={() => navigateTo('halloffame')} className="hover:text-[var(--text-primary)] py-1">
+                  Hall of Fame
+                </button>
+                <button type="button" onClick={() => navigateTo('ecosystem')} className="hover:text-[var(--text-primary)] py-1">
+                  DTI Production / Media / Events
                 </button>
               </div>
             </div>
@@ -409,33 +595,120 @@ function DtiMusicShell() {
         </div>
       </main>
 
+      {/* Mobile Menu Sheet (fixed shell safe) */}
+      {mobileMenuOpen && (
+        <div className="lg:hidden fixed inset-0 z-40 bg-black/70 backdrop-blur-sm flex items-end justify-center">
+          <div className="w-full bg-[var(--bg-surface)] border-t border-[var(--border-subtle)] rounded-t-2xl p-4 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-4 shadow-2xl max-h-[82dvh] overflow-y-auto app-scroll-region">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-xs font-semibold text-[var(--accent-text)]">Les Dominants</p>
+                <h2 className="text-base font-bold text-[var(--text-primary)]">Menu complet DTI MUSIC</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(false)}
+                aria-label="Fermer le menu"
+                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              {[
+                { id: 'halloffame' as PageView, label: 'Hall of Fame', icon: Crown },
+                { id: 'ecosystem' as PageView, label: 'Écosystème DTI', icon: Globe2 },
+                { id: 'campaigns' as PageView, label: 'Campagnes', icon: Megaphone },
+                { id: 'wallet' as PageView, label: 'Portefeuille', icon: Wallet },
+              ].map((item) => {
+                const Icon = item.icon;
+                const active = view === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => navigateTo(item.id)}
+                    className={`p-3.5 rounded-xl border text-left flex items-center gap-2.5 text-xs font-semibold transition-colors ${
+                      active
+                        ? 'bg-[var(--accent)] border-[var(--accent)] text-white'
+                        : 'bg-[var(--bg-canvas)] border-[var(--border-subtle)] text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-[var(--accent-text)]'}`} />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+
+              {firebaseUser && (
+                <button
+                  type="button"
+                  onClick={() => openArtistProfile(firebaseUser.uid)}
+                  className="p-3.5 rounded-xl border bg-[var(--bg-canvas)] border-[var(--border-subtle)] text-left flex items-center gap-2.5 text-xs font-semibold text-[var(--text-primary)]"
+                >
+                  <UserIcon className="w-4 h-4 shrink-0 text-[var(--accent-text)]" />
+                  <span>Mon Parcours</span>
+                </button>
+              )}
+
+              {firebaseUser && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    setNotificationsOpen(true);
+                  }}
+                  className="p-3.5 rounded-xl border bg-[var(--bg-canvas)] border-[var(--border-subtle)] text-left flex items-center justify-between gap-2 text-xs font-semibold text-[var(--text-primary)]"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Bell className="w-4 h-4 shrink-0 text-[var(--accent-text)]" />
+                    Notifications
+                  </span>
+                  {unreadCount > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-[var(--accent)] text-white text-[10px] font-mono">
+                      {unreadCount}
+                    </span>
+                  )}
+                </button>
+              )}
+
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => navigateTo('admin')}
+                  className="col-span-2 p-3.5 rounded-xl border bg-[var(--accent-soft)] border-[var(--accent-border)] text-left flex items-center gap-2.5 text-xs font-semibold text-[var(--accent-text)]"
+                >
+                  <Shield className="w-4 h-4 shrink-0" />
+                  <span>Console Administration DTI</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Fixed Bottom App Dock (Player + Mobile Tab Bar) */}
       <div className="shrink-0 z-30 flex flex-col">
         <AudioPlayerBar />
 
         <nav
           aria-label="Navigation principale mobile"
-          className="md:hidden bg-[var(--bg-player)] backdrop-blur-md border-t border-[var(--border-subtle)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]"
+          className="lg:hidden bg-[var(--bg-player)] backdrop-blur-md border-t border-[var(--border-subtle)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]"
         >
           <div className="h-14 grid grid-cols-5 items-center">
             {[
               { id: 'discovery', label: 'Découverte', icon: Compass },
-              { id: 'community', label: 'Social', icon: Users },
-              { id: 'campaigns', label: 'Packs', icon: Megaphone },
-              { id: 'ecosystem', label: 'DTI', icon: Globe2 },
-              {
-                id: isAdmin && view !== 'wallet' ? 'admin' : 'wallet',
-                label: isAdmin && view !== 'wallet' ? 'Admin' : 'Wallet',
-                icon: isAdmin && view !== 'wallet' ? Shield : Wallet,
-              },
+              { id: 'projects', label: 'Projets', icon: FolderKanban },
+              { id: 'talents', label: 'Talents', icon: Users },
+              { id: 'community', label: 'Social', icon: Globe2 },
             ].map((tab) => {
               const Icon = tab.icon;
-              const active = view === tab.id;
+              const active = view === tab.id && !mobileMenuOpen;
               return (
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => setView(tab.id as PageView)}
+                  onClick={() => navigateTo(tab.id as PageView)}
                   className={`flex flex-col items-center justify-center h-full min-h-[44px] text-[10px] font-medium transition-colors ${
                     active ? 'text-[var(--accent-text)]' : 'text-[var(--text-muted)]'
                   }`}
@@ -445,12 +718,32 @@ function DtiMusicShell() {
                 </button>
               );
             })}
+
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((prev) => !prev)}
+              className={`relative flex flex-col items-center justify-center h-full min-h-[44px] text-[10px] font-medium transition-colors ${
+                mobileMenuOpen || isSecondaryView ? 'text-[var(--accent-text)]' : 'text-[var(--text-muted)]'
+              }`}
+            >
+              <Menu className="w-4 h-4 mb-0.5" />
+              <span className="truncate max-w-full px-1">Plus</span>
+              {unreadCount > 0 && (
+                <span className="absolute top-2 right-5 w-2 h-2 rounded-full bg-[var(--accent)]" />
+              )}
+            </button>
           </div>
         </nav>
       </div>
 
       {/* Modals */}
-      <AuthModal />
+      <AuthModal onSignedIn={handlePostLoginRedirect} />
+      <NotificationsModal
+        open={notificationsOpen}
+        notifications={notifications}
+        onClose={() => setNotificationsOpen(false)}
+        onNavigate={(target) => navigateTo(target)}
+      />
       <PublishTrackModal
         open={publishOpen}
         onClose={() => setPublishOpen(false)}

@@ -25,7 +25,7 @@ interface CommunityPageProps {
 }
 
 export function CommunityPage({ posts, tracks, onSelectArtist, onRefresh }: CommunityPageProps) {
-  const { firebaseUser, profile, setAuthModalOpen } = useAuth();
+  const { firebaseUser, profile, isVerifiedMember, setAuthModalOpen } = useAuth();
   const { playTrack } = usePlayer();
 
   const [content, setContent] = useState('');
@@ -71,7 +71,7 @@ export function CommunityPage({ posts, tracks, onSelectArtist, onRefresh }: Comm
 
   const handlePublishPost = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!firebaseUser?.emailVerified || !profile) {
+    if (!isVerifiedMember || !firebaseUser || !profile) {
       setAuthModalOpen(true);
       return;
     }
@@ -115,7 +115,7 @@ export function CommunityPage({ posts, tracks, onSelectArtist, onRefresh }: Comm
   };
 
   const toggleLike = async (post: Post) => {
-    if (!firebaseUser?.emailVerified) {
+    if (!isVerifiedMember || !firebaseUser) {
       setAuthModalOpen(true);
       return;
     }
@@ -144,6 +144,18 @@ export function CommunityPage({ posts, tracks, onSelectArtist, onRefresh }: Comm
         });
       }
       await batch.commit();
+      if (!alreadyLiked && post.authorId !== firebaseUser.uid && profile) {
+        const actorName = clampStr(profile.stageName || profile.displayName, 80);
+        await addDoc(collection(db, 'notifications'), {
+          userId: post.authorId,
+          kind: 'COMMUNITY',
+          title: 'Nouvelle réaction sur ta publication',
+          message: `${actorName} a aimé ta publication (${post.category}).`,
+          reference: clampStr(post.id, 80),
+          read: false,
+          createdAt: serverTimestamp(),
+        }).catch(() => null);
+      }
       setLikedPostIds((prev) => {
         const next = new Set(prev);
         if (alreadyLiked) next.delete(post.id);
@@ -157,7 +169,7 @@ export function CommunityPage({ posts, tracks, onSelectArtist, onRefresh }: Comm
   };
 
   const toggleFollow = async (artistId: string) => {
-    if (!firebaseUser?.emailVerified) {
+    if (!isVerifiedMember || !firebaseUser) {
       setAuthModalOpen(true);
       return;
     }
@@ -193,6 +205,18 @@ export function CommunityPage({ posts, tracks, onSelectArtist, onRefresh }: Comm
         }
       }
       await batch.commit();
+      if (!already && profile) {
+        const actorName = clampStr(profile.stageName || profile.displayName, 80);
+        await addDoc(collection(db, 'notifications'), {
+          userId: artistId,
+          kind: 'COMMUNITY',
+          title: 'Nouveau membre qui te suit',
+          message: `${actorName} te suit désormais dans la communauté Les Dominants.`,
+          reference: clampStr(firebaseUser.uid, 80),
+          read: false,
+          createdAt: serverTimestamp(),
+        }).catch(() => null);
+      }
       setFollowedIds((prev) => {
         const next = new Set(prev);
         if (already) next.delete(artistId);
@@ -221,7 +245,7 @@ export function CommunityPage({ posts, tracks, onSelectArtist, onRefresh }: Comm
   };
 
   const handleAddComment = async (post: Post) => {
-    if (!firebaseUser?.emailVerified || !profile) {
+    if (!isVerifiedMember || !firebaseUser || !profile) {
       setAuthModalOpen(true);
       return;
     }
@@ -238,6 +262,18 @@ export function CommunityPage({ posts, tracks, onSelectArtist, onRefresh }: Comm
         commentsCount: post.commentsCount + 1,
         updatedAt: serverTimestamp(),
       });
+      if (post.authorId !== firebaseUser.uid) {
+        const actorName = clampStr(profile.stageName || profile.displayName, 80);
+        await addDoc(collection(db, 'notifications'), {
+          userId: post.authorId,
+          kind: 'COMMUNITY',
+          title: 'Nouveau commentaire sur ta publication',
+          message: `${actorName} a commenté : « ${clampStr(commentText, 120)} »`,
+          reference: clampStr(post.id, 80),
+          read: false,
+          createdAt: serverTimestamp(),
+        }).catch(() => null);
+      }
       setCommentText('');
       const q = query(collection(db, 'posts', post.id, 'comments'), orderBy('createdAt', 'asc'));
       const snap = await getDocs(q);
@@ -252,7 +288,7 @@ export function CommunityPage({ posts, tracks, onSelectArtist, onRefresh }: Comm
   };
 
   const handleReportPost = async (postId: string) => {
-    if (!firebaseUser?.emailVerified || !reportReason.trim()) return;
+    if (!isVerifiedMember || !firebaseUser || !reportReason.trim()) return;
     try {
       await addDoc(collection(db, 'reports'), {
         reporterId: firebaseUser.uid,

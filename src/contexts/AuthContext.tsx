@@ -5,38 +5,45 @@ import {
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
-  signInWithPopup,
   signOut,
   updateProfile,
   User,
 } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
+import { isPhoneAuthEmail, phoneToFirebaseAuthEmail } from '../lib/countries';
 import {
   auth,
   BOOTSTRAP_ADMIN_EMAIL,
   db,
-  googleProvider,
   handleFirestoreError,
   OperationType,
 } from '../lib/firebase';
 import { ensureUserOnboardingDocs, OnboardingInput } from '../lib/seedData';
 import { UserPrivate, UserPublic } from '../types/dti';
 
+export function checkIsVerifiedMember(user: User | null): boolean {
+  if (!user) return false;
+  return Boolean(user.emailVerified || user.phoneNumber || isPhoneAuthEmail(user.email));
+}
+
 interface AuthContextValue {
   firebaseUser: User | null;
   profile: UserPublic | null;
   privateProfile: UserPrivate | null;
   isAdmin: boolean;
+  isVerifiedMember: boolean;
   loading: boolean;
   needsOnboarding: boolean;
   authModalOpen: boolean;
   setAuthModalOpen: (open: boolean) => void;
-  signInWithGoogle: () => Promise<void>;
-  signInWithEmail: (email: string, password: string) => Promise<void>;
+  lastSignedInProfile: UserPublic | null;
+  signInWithEmail: (email: string, password: string) => Promise<UserPublic | null>;
+  signInWithPhone: (e164Phone: string, password: string) => Promise<UserPublic | null>;
   signUpWithEmail: (email: string, password: string, onboarding: OnboardingInput) => Promise<void>;
+  signUpWithPhone: (e164Phone: string, password: string, onboarding: OnboardingInput) => Promise<void>;
   resetPassword: (email: string) => Promise<void>;
   resendVerification: () => Promise<void>;
-  completeOnboarding: (onboarding: OnboardingInput) => Promise<void>;
+  completeOnboarding: (onboarding: OnboardingInput) => Promise<UserPublic | null>;
   signOutUser: () => Promise<void>;
   refreshProfile: () => Promise<void>;
 }
@@ -51,22 +58,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [needsOnboarding, setNeedsOnboarding] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [lastSignedInProfile, setLastSignedInProfile] = useState<UserPublic | null>(null);
 
-  const loadUserRecords = useCallback(async (user: User | null) => {
+  const loadUserRecords = useCallback(async (user: User | null): Promise<UserPublic | null> => {
     if (!user) {
       setProfile(null);
       setPrivateProfile(null);
       setIsAdmin(false);
       setNeedsOnboarding(false);
       setLoading(false);
-      return;
+      return null;
     }
 
+    let loadedProfile: UserPublic | null = null;
     try {
       const pubRef = doc(db, 'users', user.uid);
       const pubSnap = await getDoc(pubRef);
       if (pubSnap.exists()) {
-        setProfile(pubSnap.data() as UserPublic);
+        loadedProfile = pubSnap.data() as UserPublic;
+        setProfile(loadedProfile);
+        setLastSignedInProfile(loadedProfile);
         setNeedsOnboarding(false);
 
         try {
@@ -99,6 +110,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       }
       setIsAdmin(adminFlag);
+      return loadedProfile;
     } catch (err) {
       handleFirestoreError(err, OperationType.GET, `users/${user.uid}`);
     } finally {
@@ -122,20 +134,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [loadUserRecords]);
 
-  const signInWithGoogle = useCallback(async () => {
-    const cred = await signInWithPopup(auth, googleProvider);
-    await loadUserRecords(cred.user);
-    const snap = await getDoc(doc(db, 'users', cred.user.uid));
-    if (snap.exists()) {
-      setAuthModalOpen(false);
-    }
-  }, [loadUserRecords]);
-
   const signInWithEmail = useCallback(
     async (email: string, password: string) => {
       const cred = await signInWithEmailAndPassword(auth, email, password);
-      await loadUserRecords(cred.user);
-      setAuthModalOpen(false);
+      const loaded = await loadUserRecords(cred.user);
+      if (loaded) {
+        setAuthModalOpen(false);
+      }
+      return loaded;
+    },
+    [loadUserRecords]
+  );
+
+  const signInWithPhone = useCallback(
+    async (e164Phone: string, password: string) => {
+      const mappedEmail = phoneToFirebaseAuthEmail(e164Phone);
+      const cred = await signInWithEmailAndPassword(auth, mappedEmail, password);
+      const loaded = await loadUserRecords(cred.user);
+      if (loaded) {
+        setAuthModalOpen(false);
+      }
+      return loaded;
     },
     [loadUserRecords]
   );
@@ -153,6 +172,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [loadUserRecords]
   );
 
+  const signUpWithPhone = useCallback(
+    async (e164Phone: string, password: string, onboarding: OnboardingInput) => {
+      const mappedEmail = phoneToFirebaseAuthEmail(e164Phone);
+      const cred = await createUserWithEmailAndPassword(auth, mappedEmail, password);
+      await updateProfile(cred.user, { displayName: onboarding.displayName });
+      await ensureUserOnboardingDocs(cred.user, {
+        ...onboarding,
+        phoneNumber: e164Phone,
+      });
+      // Sign out immediately so the confirmation screen leads cleanly to Login as requested
+      await signOut(auth);
+      setFirebaseUser(null);
+      setProfile(null);
+      setPrivateProfile(null);
+      setNeedsOnboarding(false);
+    },
+    []
+  );
+
   const resetPassword = useCallback(async (email: string) => {
     await sendPasswordResetEmail(auth, email);
   }, []);
@@ -167,12 +205,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     async (onboarding: OnboardingInput) => {
       if (!auth.currentUser) throw new Error('Utilisateur non connecté.');
       await auth.currentUser.reload();
-      if (!auth.currentUser.emailVerified) {
+      if (!checkIsVerifiedMember(auth.currentUser)) {
         throw new Error('Veuillez vérifier votre adresse email avant de finaliser votre profil.');
       }
       await ensureUserOnboardingDocs(auth.currentUser, onboarding);
-      await loadUserRecords(auth.currentUser);
+      const loaded = await loadUserRecords(auth.currentUser);
       setAuthModalOpen(false);
+      return loaded;
     },
     [loadUserRecords]
   );
@@ -183,7 +222,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setPrivateProfile(null);
     setIsAdmin(false);
     setNeedsOnboarding(false);
+    setLastSignedInProfile(null);
   }, []);
+
+  const isVerifiedMember = checkIsVerifiedMember(firebaseUser);
 
   return (
     <AuthContext.Provider
@@ -192,13 +234,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         profile,
         privateProfile,
         isAdmin,
+        isVerifiedMember,
         loading,
         needsOnboarding,
         authModalOpen,
         setAuthModalOpen,
-        signInWithGoogle,
+        lastSignedInProfile,
         signInWithEmail,
+        signInWithPhone,
         signUpWithEmail,
+        signUpWithPhone,
         resetPassword,
         resendVerification,
         completeOnboarding,

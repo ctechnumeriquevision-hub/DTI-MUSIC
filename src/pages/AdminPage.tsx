@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   addDoc,
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -10,8 +11,9 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
 } from 'firebase/firestore';
-import { CheckCircle2, Database, DollarSign, Shield, Sparkles, Users } from 'lucide-react';
+import { Award, CheckCircle2, Database, DollarSign, FolderKanban, Shield, Sparkles, Star, Trash2, Users } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { STUDIO_ASSETS } from '../lib/assets';
 import { clampStr, db, formatDateFr, formatFcfa } from '../lib/firebase';
@@ -20,10 +22,15 @@ import {
   AdminSettings,
   ArtistApplication,
   ArtistPayout,
+  BADGE_DEFINITIONS,
+  BadgeCode,
   Campaign,
   CampaignPackage,
   ContentReport,
   GENERATED_COVERS,
+  Project,
+  ProjectReview,
+  ProjectSupportRequest,
   RevenueLedgerEntry,
   Track,
   UserPublic,
@@ -46,15 +53,26 @@ export function AdminPage({
 }: AdminPageProps) {
   const { firebaseUser, profile, isAdmin } = useAuth();
 
-  const [tab, setTab] = useState<'overview' | 'finance' | 'payouts' | 'campaigns' | 'editorial'>('overview');
+  const [tab, setTab] = useState<'overview' | 'finance' | 'payouts' | 'campaigns' | 'projects' | 'dominants' | 'editorial'>('overview');
   const [payouts, setPayouts] = useState<ArtistPayout[]>([]);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [applications, setApplications] = useState<ArtistApplication[]>([]);
   const [reports, setReports] = useState<ContentReport[]>([]);
   const [ledger, setLedger] = useState<RevenueLedgerEntry[]>([]);
+  const [allProjects, setAllProjects] = useState<Project[]>([]);
+  const [supportRequests, setSupportRequests] = useState<ProjectSupportRequest[]>([]);
+  const [reportedReviews, setReportedReviews] = useState<ProjectReview[]>([]);
   const [feedback, setFeedback] = useState('');
   const [error, setError] = useState('');
   const [seeding, setSeeding] = useState(false);
+
+  // Admin Projects & Badges forms
+  const [projectNotesDraft, setProjectNotesDraft] = useState<Record<string, string>>({});
+  const [supportAdvicesDraft, setSupportAdvicesDraft] = useState<Record<string, string>>({});
+  const [awardUserId, setAwardUserId] = useState('');
+  const [awardBadgeCode, setAwardBadgeCode] = useState<BadgeCode>('TALENT_EMERGENT');
+  const [awardTitle, setAwardTitle] = useState('');
+  const [awardReason, setAwardReason] = useState('');
 
   // Split allocation config
   const [artistPct, setArtistPct] = useState(adminSettings?.artistFundPct ?? 35);
@@ -100,18 +118,37 @@ export function AdminPage({
   const loadAdminCollections = async () => {
     if (!isAdmin) return;
     try {
-      const [pSnap, cSnap, aSnap, rSnap, lSnap] = await Promise.all([
+      const [pSnap, cSnap, aSnap, rSnap, lSnap, prSnap, repRevSnap] = await Promise.all([
         getDocs(query(collection(db, 'artistPayouts'), orderBy('createdAt', 'desc'))),
         getDocs(query(collection(db, 'campaigns'), orderBy('createdAt', 'desc'))),
         getDocs(query(collection(db, 'artistApplications'), orderBy('createdAt', 'desc'))),
         getDocs(query(collection(db, 'reports'), orderBy('createdAt', 'desc'))),
         getDocs(query(collection(db, 'revenueLedger'), orderBy('createdAt', 'desc'))),
+        getDocs(query(collection(db, 'projects'), orderBy('createdAt', 'desc'))).catch(() => null),
+        getDocs(query(collection(db, 'projectReviews'), where('reported', '==', true))).catch(() => null),
       ]);
       setPayouts(pSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ArtistPayout, 'id'>) })));
       setCampaigns(cSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Campaign, 'id'>) })));
       setApplications(aSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ArtistApplication, 'id'>) })));
       setReports(rSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ContentReport, 'id'>) })));
       setLedger(lSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<RevenueLedgerEntry, 'id'>) })));
+
+      if (prSnap) {
+        const loadedProjects = prSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Project, 'id'>) }));
+        setAllProjects(loadedProjects);
+
+        const reqBatches = await Promise.all(
+          loadedProjects.map(async (pr) => {
+            const sSnap = await getDocs(collection(db, 'projects', pr.id, 'supportRequests')).catch(() => null);
+            return sSnap ? sSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ProjectSupportRequest, 'id'>) })) : [];
+          })
+        );
+        setSupportRequests(reqBatches.flat());
+      }
+
+      if (repRevSnap) {
+        setReportedReviews(repRevSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ProjectReview, 'id'>) })));
+      }
     } catch {
       // collections may be empty initially
     }
@@ -415,6 +452,115 @@ export function AdminPage({
     onRefresh();
   };
 
+  const handleUpdateProjectRemarkable = async (pr: Project, nextRemarkable: boolean) => {
+    setError('');
+    setFeedback('');
+    try {
+      const note = (projectNotesDraft[pr.id] ?? pr.dtiNote ?? '').trim();
+      const payload: Record<string, unknown> = {
+        isRemarkable: nextRemarkable,
+        updatedAt: serverTimestamp(),
+      };
+      if (note) payload.dtiNote = clampStr(note, 800);
+      await updateDoc(doc(db, 'projects', pr.id), payload);
+      setFeedback(`Projet « ${pr.title} » mis à jour (${nextRemarkable ? 'Sélection Remarquable DTI' : 'Standard'}).`);
+      await loadAdminCollections();
+      onRefresh();
+    } catch {
+      setError('Impossible de mettre à jour ce projet.');
+    }
+  };
+
+  const handleUpdateSupportRequest = async (
+    reqItem: ProjectSupportRequest,
+    nextStatus: ProjectSupportRequest['status']
+  ) => {
+    setError('');
+    setFeedback('');
+    try {
+      const recommendation = (supportAdvicesDraft[reqItem.id] ?? reqItem.adminRecommendation ?? '').trim();
+      const payload: Record<string, unknown> = {
+        status: nextStatus,
+        reviewedBy: firebaseUser.uid,
+        updatedAt: serverTimestamp(),
+      };
+      if (recommendation) payload.adminRecommendation = clampStr(recommendation, 1500);
+
+      await updateDoc(doc(db, 'projects', reqItem.projectId, 'supportRequests', reqItem.id), payload);
+
+      await addDoc(collection(db, 'notifications'), {
+        userId: reqItem.requesterId,
+        kind: 'PROJECT_SUPPORT',
+        title: `Suivi DTI — ${clampStr(reqItem.projectTitle, 90)}`,
+        message: recommendation
+          ? `Statut : ${nextStatus}. Recommandation DTI : ${clampStr(recommendation, 350)}`
+          : `Votre demande d’accompagnement DTI est passée au statut : ${nextStatus}.`,
+        reference: clampStr(reqItem.projectId, 80),
+        read: false,
+        createdAt: serverTimestamp(),
+      });
+
+      setFeedback(`Demande d’accompagnement mise à jour (${nextStatus}).`);
+      await loadAdminCollections();
+    } catch {
+      setError('Impossible de répondre à cette demande d’accompagnement.');
+    }
+  };
+
+  const handleAwardBadge = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setFeedback('');
+    if (!awardUserId || awardReason.trim().length < 5) {
+      setError('Sélectionnez un membre et saisissez un motif clair (5 caractères minimum).');
+      return;
+    }
+    try {
+      const targetUser = users.find((u) => u.uid === awardUserId);
+      if (!targetUser) return;
+
+      const userName = clampStr(targetUser.stageName || targetUser.displayName, 100);
+      const badgeDef = BADGE_DEFINITIONS[awardBadgeCode];
+      const finalTitle = clampStr(awardTitle.trim() || badgeDef.label, 120);
+      const finalReason = clampStr(awardReason, 400);
+
+      await addDoc(collection(db, 'achievements'), {
+        userId: targetUser.uid,
+        userName,
+        badgeCode: awardBadgeCode,
+        title: finalTitle,
+        reason: finalReason,
+        awardedBy: firebaseUser.uid,
+        createdAt: serverTimestamp(),
+      });
+
+      const currentBadges = Array.isArray(targetUser.badges) ? targetUser.badges : [];
+      const nextBadges = Array.from(new Set([...currentBadges, awardBadgeCode])).slice(0, 12);
+      await updateDoc(doc(db, 'users', targetUser.uid), {
+        badges: nextBadges,
+        updatedAt: serverTimestamp(),
+      });
+
+      await addDoc(collection(db, 'notifications'), {
+        userId: targetUser.uid,
+        kind: 'BADGE_AWARDED',
+        title: `Distinction Les Dominants : ${finalTitle}`,
+        message: `Félicitations ${userName} ! DTI vous a décerné le badge « ${badgeDef.label} » : ${finalReason}`,
+        reference: clampStr(targetUser.uid, 80),
+        read: false,
+        createdAt: serverTimestamp(),
+      });
+
+      setAwardTitle('');
+      setAwardReason('');
+      setFeedback(`Badge « ${badgeDef.label} » décerné à ${userName}.`);
+      await loadAdminCollections();
+      onRefresh();
+    } catch {
+      setError('Erreur lors de l’attribution du badge.');
+    }
+  };
+
   return (
     <div className="space-y-8 pb-4 min-w-0">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -454,6 +600,8 @@ export function AdminPage({
           { id: 'finance', label: 'Fonds Artistes & Recettes' },
           { id: 'payouts', label: `Retraits Wave (${payouts.filter((p) => p.status === 'PENDING').length})` },
           { id: 'campaigns', label: `Campagnes (${campaigns.length})` },
+          { id: 'projects', label: `Projets & Accompagnement (${supportRequests.filter((s) => s.status === 'SUBMITTED').length})` },
+          { id: 'dominants', label: `Badges & Avis (${reportedReviews.length})` },
           { id: 'editorial', label: 'Production / Média / Modération' },
         ].map((t) => (
           <button
@@ -940,6 +1088,251 @@ export function AdminPage({
                   )}
                 </div>
               ))
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* PROJECTS & DTI ACCOMPAGNEMENT */}
+      {tab === 'projects' && (
+        <div className="space-y-6">
+          <div className="space-y-3">
+            <h2 className="text-lg font-bold text-[var(--text-primary)] flex items-center gap-2">
+              <FolderKanban className="w-5 h-5 text-[var(--accent-text)]" />
+              Demandes d’Accompagnement DTI ({supportRequests.length})
+            </h2>
+            {supportRequests.length === 0 ? (
+              <div className="p-6 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs text-[var(--text-muted)]">
+                Aucune demande d’accompagnement DTI soumise pour l’instant.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {supportRequests.map((req) => (
+                  <div
+                    key={req.id}
+                    className="p-5 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-semibold text-[var(--accent-text)]">
+                          {req.needType} · {req.status}
+                        </p>
+                        <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                          {req.projectTitle} — par {req.requesterName}
+                        </h3>
+                      </div>
+                      <span className="text-[11px] text-[var(--text-muted)]">{formatDateFr(req.createdAt)}</span>
+                    </div>
+                    <p className="text-xs text-[var(--text-secondary)] leading-relaxed">{req.message}</p>
+
+                    <textarea
+                      rows={2}
+                      value={supportAdvicesDraft[req.id] ?? req.adminRecommendation ?? ''}
+                      onChange={(e) => setSupportAdvicesDraft((prev) => ({ ...prev, [req.id]: e.target.value }))}
+                      placeholder="Rédiger la recommandation stratégique ou réponse officielle DTI..."
+                      className="w-full px-3 py-2 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)]"
+                    />
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {(['IN_REVIEW', 'ADVISED', 'CLOSED'] as ProjectSupportRequest['status'][]).map((st) => (
+                        <button
+                          key={st}
+                          type="button"
+                          onClick={() => handleUpdateSupportRequest(req, st)}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${
+                            st === 'ADVISED'
+                              ? 'bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white'
+                              : 'bg-[var(--bg-subtle)] hover:bg-[var(--bg-subtle-hover)] border border-[var(--border-subtle)] text-[var(--text-primary)]'
+                          }`}
+                        >
+                          Marquer : {st}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-3">
+            <h2 className="text-lg font-bold text-[var(--text-primary)]">
+              Projets Collaboratifs Les Dominants ({allProjects.length})
+            </h2>
+            {allProjects.length === 0 ? (
+              <p className="text-xs text-[var(--text-muted)]">Aucun projet enregistré.</p>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {allProjects.map((pr) => (
+                  <div
+                    key={pr.id}
+                    className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-3"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="text-xs text-[var(--accent-text)]">
+                          {pr.projectType} · {pr.status} · {pr.membersCount} membre(s)
+                        </p>
+                        <h3 className="text-sm font-bold text-[var(--text-primary)]">{pr.title}</h3>
+                        <p className="text-[11px] text-[var(--text-muted)]">Porteur : {pr.ownerName}</p>
+                      </div>
+                      {pr.isRemarkable && (
+                        <span className="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-semibold">
+                          Remarquable
+                        </span>
+                      )}
+                    </div>
+
+                    <input
+                      type="text"
+                      value={projectNotesDraft[pr.id] ?? pr.dtiNote ?? ''}
+                      onChange={(e) => setProjectNotesDraft((prev) => ({ ...prev, [pr.id]: e.target.value }))}
+                      placeholder="Note éditoriale DTI visible sur le projet..."
+                      className="w-full px-3 py-1.5 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)]"
+                    />
+
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleUpdateProjectRemarkable(pr, !pr.isRemarkable)}
+                        className="px-3 py-1.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-xs font-semibold text-white"
+                      >
+                        {pr.isRemarkable ? 'Retirer du Hall of Fame' : 'Distinguer « Projet Remarquable »'}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* BADGES LES DOMINANTS & MODERATION AVIS */}
+      {tab === 'dominants' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <form
+            onSubmit={handleAwardBadge}
+            className="p-6 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-4"
+          >
+            <h2 className="text-base font-bold text-[var(--text-primary)] flex items-center gap-2">
+              <Award className="w-5 h-5 text-[var(--accent-text)]" />
+              Décerner un badge officiel Les Dominants
+            </h2>
+
+            <div>
+              <label className="block text-xs text-[var(--text-muted)] mb-1">Membre destinataire *</label>
+              <select
+                required
+                value={awardUserId}
+                onChange={(e) => setAwardUserId(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)]"
+              >
+                <option value="">Sélectionner un membre...</option>
+                {users.map((u) => (
+                  <option key={u.uid} value={u.uid}>
+                    {u.stageName || u.displayName} (@{u.username}) — {u.profession || u.accountType}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs text-[var(--text-muted)] mb-1">Badge officiel *</label>
+              <select
+                value={awardBadgeCode}
+                onChange={(e) => setAwardBadgeCode(e.target.value as BadgeCode)}
+                className="w-full px-3 py-2 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)]"
+              >
+                {(Object.keys(BADGE_DEFINITIONS) as BadgeCode[]).map((code) => (
+                  <option key={code} value={code}>
+                    {BADGE_DEFINITIONS[code].label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs text-[var(--text-muted)] mb-1">Intitulé personnalisé (facultatif)</label>
+              <input
+                type="text"
+                value={awardTitle}
+                onChange={(e) => setAwardTitle(e.target.value)}
+                placeholder={BADGE_DEFINITIONS[awardBadgeCode].label}
+                className="w-full px-3 py-2 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs text-[var(--text-muted)] mb-1">Motif officiel de la distinction *</label>
+              <textarea
+                rows={3}
+                required
+                minLength={5}
+                value={awardReason}
+                onChange={(e) => setAwardReason(e.target.value)}
+                placeholder="Ex: Direction artistique exemplaire sur l’EP Horizon & implication communautaire..."
+                className="w-full px-3 py-2 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)]"
+              />
+            </div>
+
+            <button
+              type="submit"
+              className="px-5 py-2.5 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-xs font-semibold text-white"
+            >
+              Attribuer le badge & notifier
+            </button>
+          </form>
+
+          <div className="p-6 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-4">
+            <h2 className="text-base font-bold text-[var(--text-primary)] flex items-center gap-2">
+              <Star className="w-5 h-5 text-[var(--accent-text)]" />
+              Modération des évaluations signalées ({reportedReviews.length})
+            </h2>
+
+            {reportedReviews.length === 0 ? (
+              <p className="text-xs text-[var(--text-muted)]">Aucune évaluation signalée en attente.</p>
+            ) : (
+              <div className="space-y-3">
+                {reportedReviews.map((rev) => (
+                  <div
+                    key={rev.id}
+                    className="p-4 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-faint)] space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-bold text-[var(--text-primary)]">
+                        {rev.reviewerName} → {rev.targetUserName} ({rev.overallScore.toFixed(1)}/5)
+                      </p>
+                      <span className="text-[10px] text-[var(--accent-text)]">{rev.projectTitle}</span>
+                    </div>
+                    <p className="text-xs text-[var(--text-muted)]">{rev.comment}</p>
+                    <div className="flex items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await updateDoc(doc(db, 'projectReviews', rev.id), { reported: false });
+                          setFeedback('Évaluation maintenue (signalement levé).');
+                          await loadAdminCollections();
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)]"
+                      >
+                        Maintenir l’avis
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await deleteDoc(doc(db, 'projectReviews', rev.id));
+                          setFeedback('Évaluation supprimée.');
+                          await loadAdminCollections();
+                        }}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-red-600/15 text-xs font-medium text-red-700 dark:text-red-300"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" /> Supprimer
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
             )}
           </div>
         </div>

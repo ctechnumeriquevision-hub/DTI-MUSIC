@@ -102,7 +102,7 @@ function buildClientSynthWavUrl(slug: string): string {
 }
 
 export function PlayerProvider({ children }: { children: React.ReactNode }) {
-  const { firebaseUser } = useAuth();
+  const { isVerifiedMember } = useAuth();
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const qualifiedSessionTracks = useRef<Set<string>>(new Set());
   const listenedSecondsRef = useRef<number>(0);
@@ -130,7 +130,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
   const recordQualifiedListen = useCallback(
     async (track: Track) => {
-      if (!firebaseUser?.emailVerified) return;
+      if (!isVerifiedMember) return;
       if (qualifiedSessionTracks.current.has(track.id)) return;
       qualifiedSessionTracks.current.add(track.id);
 
@@ -144,7 +144,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         // Silent fail if unauthenticated or track removed
       }
     },
-    [firebaseUser]
+    [isVerifiedMember]
   );
 
   const playTrack = useCallback((track: Track, list?: Track[]) => {

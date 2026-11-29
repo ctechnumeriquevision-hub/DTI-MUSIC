@@ -128,7 +128,7 @@ async function fallbackStaticImport(rawUrl: string): Promise<ImportPreview> {
 }
 
 export function ImportExternalModal({ open, onClose, onImported }: ImportExternalModalProps) {
-  const { firebaseUser, profile } = useAuth();
+  const { firebaseUser, profile, isVerifiedMember } = useAuth();
   const [url, setUrl] = useState('');
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -172,8 +172,8 @@ export function ImportExternalModal({ open, onClose, onImported }: ImportExterna
 
   const handleConfirmSave = async () => {
     if (!preview || !firebaseUser || !profile) return;
-    if (!firebaseUser.emailVerified) {
-      setError('Veuillez vérifier votre email avant d’enregistrer un média externe.');
+    if (!isVerifiedMember) {
+      setError('Veuillez vérifier votre compte avant d’enregistrer un média externe.');
       return;
     }
 

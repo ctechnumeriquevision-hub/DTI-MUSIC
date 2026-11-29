@@ -42,7 +42,7 @@ export function DiscoveryPage({
   onOpenImport,
   onRefresh,
 }: DiscoveryPageProps) {
-  const { firebaseUser, profile, setAuthModalOpen } = useAuth();
+  const { firebaseUser, profile, isVerifiedMember, setAuthModalOpen } = useAuth();
   const { currentTrack, isPlaying, playTrack, togglePlay } = usePlayer();
 
   const [selectedGenre, setSelectedGenre] = useState<string>('Tous');
@@ -72,7 +72,7 @@ export function DiscoveryPage({
 
   const handleCampaignClick = async (campaign: Campaign) => {
     try {
-      if (firebaseUser?.emailVerified) {
+      if (isVerifiedMember) {
         await updateDoc(doc(db, 'campaigns', campaign.id), {
           clicks: campaign.clicks + 1,
           updatedAt: serverTimestamp(),
@@ -93,7 +93,7 @@ export function DiscoveryPage({
 
   const handleCreatePlaylist = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!firebaseUser?.emailVerified || !profile || !playlistTitle.trim()) return;
+    if (!isVerifiedMember || !firebaseUser || !profile || !playlistTitle.trim()) return;
     await addDoc(collection(db, 'playlists'), {
       ownerId: firebaseUser.uid,
       ownerName: clampStr(profile.stageName || profile.displayName, 100),
@@ -337,7 +337,7 @@ export function DiscoveryPage({
               Uniquement des morceaux autorisés pour l’écoute interne DTI
             </p>
           </div>
-          {firebaseUser?.emailVerified && (
+          {isVerifiedMember && (
             <button
               type="button"
               onClick={() => setShowNewPlaylist((v) => !v)}

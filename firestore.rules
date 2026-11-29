@@ -20,34 +20,67 @@ service cloud.firestore {
       return request.auth != null;
     }
     function isVerified() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+      return isSignedIn() && (
+        request.auth.token.email_verified == true ||
+        request.auth.token.phone_number != null ||
+        (request.auth.token.firebase.sign_in_provider == 'password' && request.auth.token.email.matches('^tel\\.[0-9]{6,16}@dominants\\.dtimusic\\.app$'))
+      );
     }
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
     }
     function isAdmin() {
-      return isVerified() && (
-        request.auth.token.email == 'ctechnumeriquevision@gmail.com' ||
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && (
+          request.auth.token.email == 'ctechnumeriquevision@gmail.com' ||
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        );
+    }
+    function isProjectMember(projectId) {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/projects/$(projectId)/members/$(request.auth.uid)) ||
+        get(/databases/$(database)/documents/projects/$(projectId)).data.ownerId == request.auth.uid
       );
+    }
+    function isProjectOwner(projectId) {
+      return isSignedIn() && get(/databases/$(database)/documents/projects/$(projectId)).data.ownerId == request.auth.uid;
     }
 
     // --- VALIDATION BLUEPRINTS ---
     function isValidUserPublic(data) {
       return data.keys().hasAll(['uid', 'displayName', 'username', 'accountType', 'role', 'country', 'followersCount', 'followingCount', 'isAdultEligible', 'verified', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'displayName', 'username', 'stageName', 'accountType', 'role', 'city', 'country', 'genre', 'bio', 'photoURL', 'bannerURL', 'youtubeUrl', 'tiktokUrl', 'facebookUrl', 'instagramUrl', 'followersCount', 'followingCount', 'isAdultEligible', 'verified', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'username', 'stageName', 'accountType', 'role',
+          'profession', 'skills', 'creativeDomains', 'experienceLevel', 'availability',
+          'portfolioLinks', 'badges', 'projectsCompletedCount', 'averageRating', 'reviewsCount',
+          'city', 'country', 'countryCode', 'genre', 'bio', 'photoURL', 'bannerURL',
+          'youtubeUrl', 'tiktokUrl', 'facebookUrl', 'instagramUrl',
+          'followersCount', 'followingCount', 'isAdultEligible', 'verified', 'createdAt', 'updatedAt'
+        ])
         && isValidId(data.uid)
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
         && data.username is string && data.username.size() >= 2 && data.username.size() <= 40
         && data.accountType in ['FAN', 'ARTIST', 'PRODUCER', 'BEATMAKER', 'MUSIC_PROFESSIONAL']
-        && data.role in ['MEMBER', 'ARTIST', 'PRODUCER', 'MODERATOR', 'ADMIN', 'SUPER_ADMIN']
+        && data.role in ['MEMBER', 'ARTIST', 'PRODUCER', 'MANAGER', 'MODERATOR', 'ADMIN', 'SUPER_ADMIN']
         && data.country is string && data.country.size() >= 1 && data.country.size() <= 80
         && data.followersCount is number && data.followersCount >= 0
         && data.followingCount is number && data.followingCount >= 0
         && data.isAdultEligible is bool
         && data.verified is bool
         && (!('stageName' in data) || (data.stageName is string && data.stageName.size() <= 80))
+        && (!('profession' in data) || (data.profession is string && data.profession.size() <= 40))
+        && (!('skills' in data) || (data.skills is list && data.skills.size() <= 20 && (data.skills.size() == 0 || data.skills[0] is string)))
+        && (!('creativeDomains' in data) || (data.creativeDomains is list && data.creativeDomains.size() <= 10 && (data.creativeDomains.size() == 0 || data.creativeDomains[0] is string)))
+        && (!('experienceLevel' in data) || data.experienceLevel in ['DEBUTANT', 'INTERMEDIAIRE', 'CONFIRME', 'EXPERT'])
+        && (!('availability' in data) || data.availability in ['DISPONIBLE', 'EN_PROJET', 'SUR_INVITATION', 'INDISPONIBLE'])
+        && (!('portfolioLinks' in data) || (data.portfolioLinks is list && data.portfolioLinks.size() <= 8 && (data.portfolioLinks.size() == 0 || data.portfolioLinks[0] is string)))
+        && (!('badges' in data) || (data.badges is list && data.badges.size() <= 12 && (data.badges.size() == 0 || data.badges[0] is string)))
+        && (!('projectsCompletedCount' in data) || (data.projectsCompletedCount is number && data.projectsCompletedCount >= 0))
+        && (!('averageRating' in data) || (data.averageRating is number && data.averageRating >= 0 && data.averageRating <= 5))
+        && (!('reviewsCount' in data) || (data.reviewsCount is number && data.reviewsCount >= 0))
         && (!('city' in data) || (data.city is string && data.city.size() <= 80))
+        && (!('countryCode' in data) || (data.countryCode is string && data.countryCode.size() <= 8))
         && (!('genre' in data) || (data.genre is string && data.genre.size() <= 60))
         && (!('bio' in data) || (data.bio is string && data.bio.size() <= 600))
         && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
@@ -60,11 +93,15 @@ service cloud.firestore {
 
     function isValidUserPrivate(data) {
       return data.keys().hasAll(['uid', 'email', 'isMinor', 'termsAccepted', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'email', 'birthYear', 'isMinor', 'parentalConsent', 'termsAccepted', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'phoneNumber', 'countryCode', 'countryName', 'recoveryEmail', 'birthYear', 'isMinor', 'parentalConsent', 'termsAccepted', 'updatedAt'])
         && isValidId(data.uid)
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
         && data.isMinor is bool
         && data.termsAccepted is bool
+        && (!('phoneNumber' in data) || (data.phoneNumber is string && data.phoneNumber.size() <= 24))
+        && (!('countryCode' in data) || (data.countryCode is string && data.countryCode.size() <= 8))
+        && (!('countryName' in data) || (data.countryName is string && data.countryName.size() <= 80))
+        && (!('recoveryEmail' in data) || (data.recoveryEmail is string && data.recoveryEmail.size() <= 200))
         && (!('birthYear' in data) || (data.birthYear is number && data.birthYear >= 1900 && data.birthYear <= 2026))
         && (!('parentalConsent' in data) || data.parentalConsent is bool);
     }
@@ -74,6 +111,171 @@ service cloud.firestore {
         && data.keys().hasOnly(['uid', 'role', 'grantedAt'])
         && isValidId(data.uid)
         && data.role in ['MODERATOR', 'ADMIN', 'SUPER_ADMIN'];
+    }
+
+    function isValidProject(data) {
+      return data.keys().hasAll(['ownerId', 'ownerName', 'title', 'description', 'vision', 'objectives', 'projectType', 'genre', 'country', 'startDate', 'slotsNeeded', 'soughtProfessions', 'requiredSkills', 'milestones', 'status', 'recruitmentMode', 'visibility', 'membersCount', 'tasksTotal', 'tasksCompleted', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'ownerName', 'ownerProfession', 'title', 'coverUrl', 'description', 'vision', 'objectives',
+          'projectType', 'genre', 'country', 'city', 'startDate', 'endDate', 'indicativeBudgetFcfa',
+          'slotsNeeded', 'soughtProfessions', 'requiredSkills', 'milestones', 'status', 'recruitmentMode',
+          'visibility', 'collaborationTerms', 'membersCount', 'tasksTotal', 'tasksCompleted', 'isRemarkable', 'dtiNote',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 100
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 140
+        && data.description is string && data.description.size() >= 10 && data.description.size() <= 2000
+        && data.vision is string && data.vision.size() <= 1000
+        && data.objectives is string && data.objectives.size() <= 1000
+        && data.projectType in ['Clip musical', 'Single', 'EP', 'Album', 'Campagne promotionnelle', 'Concert / Showcase', 'Direction artistique', 'Création de contenu', 'Production complète']
+        && data.genre is string && data.genre.size() >= 1 && data.genre.size() <= 60
+        && data.country is string && data.country.size() >= 1 && data.country.size() <= 80
+        && data.startDate is string && data.startDate.size() >= 4 && data.startDate.size() <= 40
+        && data.slotsNeeded is number && data.slotsNeeded >= 1 && data.slotsNeeded <= 50
+        && data.soughtProfessions is list && data.soughtProfessions.size() <= 18 && (data.soughtProfessions.size() == 0 || data.soughtProfessions[0] is string)
+        && data.requiredSkills is list && data.requiredSkills.size() <= 20 && (data.requiredSkills.size() == 0 || data.requiredSkills[0] is string)
+        && data.milestones is list && data.milestones.size() <= 15 && (data.milestones.size() == 0 || data.milestones[0] is string)
+        && data.status in ['OUVERT', 'RECRUTEMENT', 'EN_COURS', 'EN_PAUSE', 'TERMINE', 'ANNULE']
+        && data.recruitmentMode in ['PUBLIC', 'INVITATION', 'SELECTION']
+        && data.visibility in ['PUBLIC', 'PRIVATE']
+        && data.membersCount is number && data.membersCount >= 0
+        && data.tasksTotal is number && data.tasksTotal >= 0
+        && data.tasksCompleted is number && data.tasksCompleted >= 0
+        && (!('ownerProfession' in data) || (data.ownerProfession is string && data.ownerProfession.size() <= 60))
+        && (!('coverUrl' in data) || (data.coverUrl is string && data.coverUrl.size() <= 500))
+        && (!('city' in data) || (data.city is string && data.city.size() <= 80))
+        && (!('endDate' in data) || (data.endDate is string && data.endDate.size() <= 40))
+        && (!('indicativeBudgetFcfa' in data) || (data.indicativeBudgetFcfa is number && data.indicativeBudgetFcfa >= 0))
+        && (!('collaborationTerms' in data) || (data.collaborationTerms is string && data.collaborationTerms.size() <= 800))
+        && (!('isRemarkable' in data) || data.isRemarkable is bool)
+        && (!('dtiNote' in data) || (data.dtiNote is string && data.dtiNote.size() <= 800));
+    }
+
+    function isValidProjectMember(data) {
+      return data.keys().hasAll(['userId', 'projectId', 'userName', 'profession', 'projectRole', 'joinedAt'])
+        && data.keys().hasOnly(['userId', 'projectId', 'userName', 'profession', 'projectRole', 'joinedAt'])
+        && isValidId(data.userId)
+        && isValidId(data.projectId)
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 100
+        && data.profession is string && data.profession.size() >= 1 && data.profession.size() <= 60
+        && data.projectRole in ['MANAGER', 'MEMBRE', 'DIRECTEUR_ARTISTIQUE', 'OBSERVATEUR'];
+    }
+
+    function isValidProjectTask(data) {
+      return data.keys().hasAll(['projectId', 'title', 'priority', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['projectId', 'title', 'description', 'assigneeId', 'assigneeName', 'deadline', 'priority', 'status', 'lastComment', 'createdBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.projectId)
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 140
+        && data.priority in ['BASSE', 'NORMALE', 'HAUTE', 'URGENTE']
+        && data.status in ['A_FAIRE', 'EN_COURS', 'EN_ATTENTE', 'A_VALIDER', 'TERMINE']
+        && isValidId(data.createdBy)
+        && (!('description' in data) || (data.description is string && data.description.size() <= 800))
+        && (!('assigneeId' in data) || (data.assigneeId is string && data.assigneeId.size() <= 128))
+        && (!('assigneeName' in data) || (data.assigneeName is string && data.assigneeName.size() <= 100))
+        && (!('deadline' in data) || (data.deadline is string && data.deadline.size() <= 40))
+        && (!('lastComment' in data) || (data.lastComment is string && data.lastComment.size() <= 500));
+    }
+
+    function isValidProjectMessage(data) {
+      return data.keys().hasAll(['projectId', 'authorId', 'authorName', 'content', 'pinned', 'createdAt'])
+        && data.keys().hasOnly(['projectId', 'authorId', 'authorName', 'authorProfession', 'content', 'pinned', 'attachmentUrl', 'createdAt'])
+        && isValidId(data.projectId)
+        && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 100
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 1500
+        && data.pinned is bool
+        && (!('authorProfession' in data) || (data.authorProfession is string && data.authorProfession.size() <= 60))
+        && (!('attachmentUrl' in data) || (data.attachmentUrl is string && data.attachmentUrl.size() <= 500));
+    }
+
+    function isValidProjectFile(data) {
+      return data.keys().hasAll(['projectId', 'uploaderId', 'uploaderName', 'title', 'fileType', 'url', 'rightsConfirmed', 'createdAt'])
+        && data.keys().hasOnly(['projectId', 'uploaderId', 'uploaderName', 'title', 'fileType', 'url', 'notes', 'rightsConfirmed', 'createdAt'])
+        && isValidId(data.projectId)
+        && isValidId(data.uploaderId)
+        && data.uploaderName is string && data.uploaderName.size() >= 1 && data.uploaderName.size() <= 100
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 140
+        && data.fileType in ['AUDIO_DEMO', 'IMAGE_CONCEPT', 'VIDEO_REF', 'DOCUMENT', 'LIEN_AUTORISE']
+        && data.url is string && data.url.size() >= 5 && data.url.size() <= 600
+        && data.rightsConfirmed == true
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 500));
+    }
+
+    function isValidProjectSupportRequest(data) {
+      return data.keys().hasAll(['projectId', 'projectTitle', 'requesterId', 'requesterName', 'needType', 'message', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['projectId', 'projectTitle', 'requesterId', 'requesterName', 'needType', 'message', 'status', 'adminRecommendation', 'reviewedBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.projectId)
+        && data.projectTitle is string && data.projectTitle.size() >= 2 && data.projectTitle.size() <= 140
+        && isValidId(data.requesterId)
+        && data.requesterName is string && data.requesterName.size() >= 1 && data.requesterName.size() <= 100
+        && data.needType in ['ORIENTATION_STRATEGIQUE', 'DIRECTION_ARTISTIQUE', 'PRODUCTION_STUDIO', 'FINANCEMENT_SPONSORING', 'MISE_EN_RESEAU']
+        && data.message is string && data.message.size() >= 10 && data.message.size() <= 1500
+        && data.status in ['SUBMITTED', 'IN_REVIEW', 'ADVISED', 'CLOSED']
+        && (!('adminRecommendation' in data) || (data.adminRecommendation is string && data.adminRecommendation.size() <= 1500))
+        && (!('reviewedBy' in data) || (data.reviewedBy is string && data.reviewedBy.size() <= 128));
+    }
+
+    function isValidProjectApplication(data) {
+      return data.keys().hasAll(['projectId', 'projectTitle', 'projectOwnerId', 'applicantId', 'applicantName', 'applicantProfession', 'desiredRole', 'motivation', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['projectId', 'projectTitle', 'projectOwnerId', 'applicantId', 'applicantName', 'applicantProfession', 'desiredRole', 'motivation', 'portfolioUrl', 'status', 'managerNote', 'createdAt', 'updatedAt'])
+        && isValidId(data.projectId)
+        && data.projectTitle is string && data.projectTitle.size() >= 2 && data.projectTitle.size() <= 140
+        && isValidId(data.projectOwnerId)
+        && isValidId(data.applicantId)
+        && data.applicantName is string && data.applicantName.size() >= 1 && data.applicantName.size() <= 100
+        && data.applicantProfession is string && data.applicantProfession.size() >= 1 && data.applicantProfession.size() <= 60
+        && data.desiredRole is string && data.desiredRole.size() >= 2 && data.desiredRole.size() <= 80
+        && data.motivation is string && data.motivation.size() >= 5 && data.motivation.size() <= 1200
+        && data.status in ['PENDING', 'ACCEPTED', 'REJECTED', 'ON_HOLD', 'INFO_REQUESTED']
+        && (!('portfolioUrl' in data) || (data.portfolioUrl is string && data.portfolioUrl.size() <= 500))
+        && (!('managerNote' in data) || (data.managerNote is string && data.managerNote.size() <= 500));
+    }
+
+    function isValidProjectInvitation(data) {
+      return data.keys().hasAll(['senderId', 'senderName', 'recipientId', 'recipientName', 'kind', 'proposedRole', 'message', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['senderId', 'senderName', 'senderProfession', 'recipientId', 'recipientName', 'kind', 'projectId', 'projectTitle', 'proposedRole', 'message', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.senderId)
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 100
+        && isValidId(data.recipientId)
+        && data.recipientName is string && data.recipientName.size() >= 1 && data.recipientName.size() <= 100
+        && data.kind in ['DIRECT_COLLAB', 'PROJECT_INVITE']
+        && data.proposedRole is string && data.proposedRole.size() >= 2 && data.proposedRole.size() <= 80
+        && data.message is string && data.message.size() >= 5 && data.message.size() <= 1000
+        && data.status in ['PENDING', 'ACCEPTED', 'DECLINED']
+        && (!('senderProfession' in data) || (data.senderProfession is string && data.senderProfession.size() <= 60))
+        && (!('projectId' in data) || (data.projectId is string && data.projectId.size() <= 128))
+        && (!('projectTitle' in data) || (data.projectTitle is string && data.projectTitle.size() <= 140));
+    }
+
+    function isValidProjectReview(data) {
+      return data.keys().hasAll(['projectId', 'projectTitle', 'reviewerId', 'reviewerName', 'targetUserId', 'targetUserName', 'communicationScore', 'commitmentScore', 'creativityScore', 'professionalismScore', 'overallScore', 'comment', 'reported', 'createdAt'])
+        && data.keys().hasOnly(['projectId', 'projectTitle', 'reviewerId', 'reviewerName', 'targetUserId', 'targetUserName', 'communicationScore', 'commitmentScore', 'creativityScore', 'professionalismScore', 'overallScore', 'comment', 'responseText', 'reported', 'createdAt'])
+        && isValidId(data.projectId)
+        && data.projectTitle is string && data.projectTitle.size() >= 2 && data.projectTitle.size() <= 140
+        && isValidId(data.reviewerId)
+        && data.reviewerName is string && data.reviewerName.size() >= 1 && data.reviewerName.size() <= 100
+        && isValidId(data.targetUserId)
+        && data.targetUserName is string && data.targetUserName.size() >= 1 && data.targetUserName.size() <= 100
+        && data.communicationScore is number && data.communicationScore >= 1 && data.communicationScore <= 5
+        && data.commitmentScore is number && data.commitmentScore >= 1 && data.commitmentScore <= 5
+        && data.creativityScore is number && data.creativityScore >= 1 && data.creativityScore <= 5
+        && data.professionalismScore is number && data.professionalismScore >= 1 && data.professionalismScore <= 5
+        && data.overallScore is number && data.overallScore >= 1 && data.overallScore <= 5
+        && data.comment is string && data.comment.size() >= 5 && data.comment.size() <= 800
+        && data.reported is bool
+        && (!('responseText' in data) || (data.responseText is string && data.responseText.size() <= 600));
+    }
+
+    function isValidAchievement(data) {
+      return data.keys().hasAll(['userId', 'userName', 'badgeCode', 'title', 'reason', 'awardedBy', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'userName', 'badgeCode', 'title', 'reason', 'awardedBy', 'createdAt'])
+        && isValidId(data.userId)
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 100
+        && data.badgeCode in ['TALENT_EMERGENT', 'PROJET_REMARQUABLE', 'MANAGER_DE_CONFIANCE', 'COLLABORATEUR_EXEMPLAIRE', 'ARTISTE_EN_PROGRESSION', 'CREATIF_DTI', 'DOMINANT_DE_L_ANNEE', 'SELECTION_DTI']
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 120
+        && data.reason is string && data.reason.size() >= 5 && data.reason.size() <= 400
+        && isValidId(data.awardedBy);
     }
 
     function isValidTrack(data) {
@@ -288,7 +490,7 @@ service cloud.firestore {
       return data.keys().hasAll(['userId', 'kind', 'title', 'message', 'read', 'createdAt'])
         && data.keys().hasOnly(['userId', 'kind', 'title', 'message', 'reference', 'read', 'createdAt'])
         && isValidId(data.userId)
-        && data.kind in ['PAYOUT_PENDING', 'PAYOUT_APPROVED', 'PAYOUT_PAID', 'PAYOUT_REJECTED', 'REMUNERATION_UPDATE', 'COMMUNITY', 'SYSTEM']
+        && data.kind in ['PAYOUT_PENDING', 'PAYOUT_APPROVED', 'PAYOUT_PAID', 'PAYOUT_REJECTED', 'REMUNERATION_UPDATE', 'COMMUNITY', 'PROJECT_APPLICATION', 'PROJECT_INVITE', 'PROJECT_MESSAGE', 'PROJECT_TASK', 'PROJECT_SUPPORT', 'EVALUATION', 'BADGE_AWARDED', 'SYSTEM']
         && data.title is string && data.title.size() >= 2 && data.title.size() <= 140
         && data.message is string && data.message.size() >= 2 && data.message.size() <= 1000
         && data.read is bool
@@ -347,7 +549,7 @@ service cloud.firestore {
       return data.keys().hasAll(['reporterId', 'targetType', 'targetId', 'reason', 'status', 'createdAt'])
         && data.keys().hasOnly(['reporterId', 'targetType', 'targetId', 'reason', 'status', 'createdAt'])
         && isValidId(data.reporterId)
-        && data.targetType in ['POST', 'TRACK', 'EXTERNAL_MEDIA', 'USER', 'COMMENT']
+        && data.targetType in ['POST', 'TRACK', 'EXTERNAL_MEDIA', 'USER', 'COMMENT', 'REVIEW', 'PROJECT']
         && isValidId(data.targetId)
         && data.reason is string && data.reason.size() >= 3 && data.reason.size() <= 500
         && data.status in ['OPEN', 'REVIEWED', 'RESOLVED', 'DISMISSED'];
@@ -399,7 +601,7 @@ service cloud.firestore {
         && isOwner(userId)
         && isValidUserPublic(incoming())
         && incoming().uid == userId
-        && incoming().role in ['MEMBER', 'ARTIST', 'PRODUCER']
+        && incoming().role in ['MEMBER', 'ARTIST', 'PRODUCER', 'MANAGER']
         && incoming().verified == false
         && incoming().followersCount == 0
         && incoming().followingCount == 0
@@ -415,11 +617,16 @@ service cloud.firestore {
           isAdmin() ||
           (
             isOwner(userId)
-            && incoming().role == existing().role
+            && incoming().role in ['MEMBER', 'ARTIST', 'PRODUCER', 'MANAGER']
             && incoming().verified == existing().verified
             && incoming().followersCount == existing().followersCount
             && incoming().followingCount == existing().followingCount
-            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'stageName', 'accountType', 'city', 'country', 'genre', 'bio', 'photoURL', 'bannerURL', 'youtubeUrl', 'tiktokUrl', 'facebookUrl', 'instagramUrl', 'isAdultEligible', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'username', 'stageName', 'accountType', 'role', 'profession',
+              'skills', 'creativeDomains', 'experienceLevel', 'availability', 'portfolioLinks',
+              'city', 'country', 'countryCode', 'genre', 'bio', 'photoURL', 'bannerURL',
+              'youtubeUrl', 'tiktokUrl', 'facebookUrl', 'instagramUrl', 'isAdultEligible', 'updatedAt'
+            ])
           ) ||
           (
             incoming().diff(existing()).affectedKeys().hasOnly(['followersCount', 'updatedAt'])
@@ -429,6 +636,10 @@ service cloud.firestore {
             isOwner(userId)
             && incoming().diff(existing()).affectedKeys().hasOnly(['followingCount', 'updatedAt'])
             && (incoming().followingCount == existing().followingCount + 1 || incoming().followingCount == existing().followingCount - 1)
+          ) ||
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['averageRating', 'reviewsCount', 'updatedAt'])
+            && incoming().reviewsCount == (existing().get('reviewsCount', 0) + 1)
           )
         );
       allow delete: if isValidId(userId) && isAdmin();
@@ -455,6 +666,233 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create, update: if isValidId(userId) && isAdmin() && isValidAdminRole(incoming()) && incoming().grantedAt == request.time;
       allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    match /projects/{projectId} {
+      allow get: if isValidId(projectId) && (resource.data.visibility == 'PUBLIC' || isOwner(resource.data.ownerId) || isProjectMember(projectId) || isAdmin());
+      allow list: if resource.data.visibility == 'PUBLIC' || (isSignedIn() && resource.data.ownerId == request.auth.uid) || isAdmin();
+      allow create: if isValidId(projectId)
+        && isVerified()
+        && isValidProject(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().membersCount == 1
+        && incoming().tasksTotal == 0
+        && incoming().tasksCompleted == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(projectId)
+        && isVerified()
+        && isValidProject(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().ownerId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'coverUrl', 'description', 'vision', 'objectives', 'projectType', 'genre',
+              'country', 'city', 'startDate', 'endDate', 'indicativeBudgetFcfa', 'slotsNeeded',
+              'soughtProfessions', 'requiredSkills', 'milestones', 'status', 'recruitmentMode',
+              'visibility', 'collaborationTerms', 'membersCount', 'tasksTotal', 'tasksCompleted', 'updatedAt'
+            ])
+          ) ||
+          (
+            isProjectMember(projectId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['membersCount', 'tasksTotal', 'tasksCompleted', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(projectId) && isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
+
+      match /members/{memberId} {
+        allow get: if isValidId(projectId) && isValidId(memberId) && (isProjectMember(projectId) || isOwner(memberId) || isAdmin());
+        allow list: if resource.data.projectId == projectId && (isProjectMember(projectId) || isAdmin());
+        allow create: if isValidId(projectId) && isValidId(memberId)
+          && isVerified()
+          && isValidProjectMember(incoming())
+          && incoming().projectId == projectId
+          && incoming().userId == memberId
+          && incoming().joinedAt == request.time
+          && (isProjectOwner(projectId) || (memberId == request.auth.uid && incoming().projectRole == 'MEMBRE') || (memberId == request.auth.uid && incoming().projectRole == 'MANAGER' && isProjectOwner(projectId)) || isAdmin());
+        allow update: if isValidId(projectId) && isValidId(memberId)
+          && isVerified()
+          && isValidProjectMember(incoming())
+          && incoming().projectId == existing().projectId
+          && incoming().userId == existing().userId
+          && (isProjectOwner(projectId) || isAdmin());
+        allow delete: if isValidId(projectId) && isValidId(memberId) && isVerified() && (isProjectOwner(projectId) || isOwner(memberId) || isAdmin());
+      }
+
+      match /tasks/{taskId} {
+        allow get: if isValidId(projectId) && isValidId(taskId) && (isProjectMember(projectId) || isAdmin());
+        allow list: if resource.data.projectId == projectId && (isProjectMember(projectId) || isAdmin());
+        allow create: if isValidId(projectId) && isValidId(taskId)
+          && isVerified()
+          && isProjectMember(projectId)
+          && isValidProjectTask(incoming())
+          && incoming().projectId == projectId
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(projectId) && isValidId(taskId)
+          && isVerified()
+          && isProjectMember(projectId)
+          && isValidProjectTask(incoming())
+          && incoming().projectId == existing().projectId
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time;
+        allow delete: if isValidId(projectId) && isValidId(taskId) && isVerified() && (isProjectOwner(projectId) || existing().createdBy == request.auth.uid || isAdmin());
+      }
+
+      match /messages/{messageId} {
+        allow get: if isValidId(projectId) && isValidId(messageId) && (isProjectMember(projectId) || isAdmin());
+        allow list: if resource.data.projectId == projectId && (isProjectMember(projectId) || isAdmin());
+        allow create: if isValidId(projectId) && isValidId(messageId)
+          && isVerified()
+          && isProjectMember(projectId)
+          && isValidProjectMessage(incoming())
+          && incoming().projectId == projectId
+          && incoming().authorId == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow update: if isValidId(projectId) && isValidId(messageId)
+          && isVerified()
+          && isProjectMember(projectId)
+          && isValidProjectMessage(incoming())
+          && incoming().diff(existing()).affectedKeys().hasOnly(['pinned']);
+        allow delete: if isValidId(projectId) && isValidId(messageId) && isVerified() && (existing().authorId == request.auth.uid || isProjectOwner(projectId) || isAdmin());
+      }
+
+      match /files/{fileId} {
+        allow get: if isValidId(projectId) && isValidId(fileId) && (isProjectMember(projectId) || isAdmin());
+        allow list: if resource.data.projectId == projectId && (isProjectMember(projectId) || isAdmin());
+        allow create: if isValidId(projectId) && isValidId(fileId)
+          && isVerified()
+          && isProjectMember(projectId)
+          && isValidProjectFile(incoming())
+          && incoming().projectId == projectId
+          && incoming().uploaderId == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(projectId) && isValidId(fileId) && isVerified() && (existing().uploaderId == request.auth.uid || isProjectOwner(projectId) || isAdmin());
+      }
+
+      match /supportRequests/{reqId} {
+        allow get: if isValidId(projectId) && isValidId(reqId) && (isProjectMember(projectId) || isAdmin());
+        allow list: if resource.data.projectId == projectId && (isProjectMember(projectId) || isAdmin());
+        allow create: if isValidId(projectId) && isValidId(reqId)
+          && isVerified()
+          && isProjectMember(projectId)
+          && isValidProjectSupportRequest(incoming())
+          && incoming().projectId == projectId
+          && incoming().requesterId == request.auth.uid
+          && incoming().status == 'SUBMITTED'
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(projectId) && isValidId(reqId)
+          && isAdmin()
+          && isValidProjectSupportRequest(incoming())
+          && incoming().projectId == existing().projectId
+          && incoming().requesterId == existing().requesterId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time;
+        allow delete: if isValidId(projectId) && isValidId(reqId) && isAdmin();
+      }
+    }
+
+    match /projectApplications/{applicationId} {
+      allow get: if isValidId(applicationId) && ((isSignedIn() && (resource.data.applicantId == request.auth.uid || resource.data.projectOwnerId == request.auth.uid)) || isAdmin());
+      allow list: if (isSignedIn() && (resource.data.applicantId == request.auth.uid || resource.data.projectOwnerId == request.auth.uid)) || isAdmin();
+      allow create: if isValidId(applicationId)
+        && isVerified()
+        && isValidProjectApplication(incoming())
+        && incoming().applicantId == request.auth.uid
+        && incoming().status == 'PENDING'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/projects/$(incoming().projectId));
+      allow update: if isValidId(applicationId)
+        && isVerified()
+        && isValidProjectApplication(incoming())
+        && incoming().projectId == existing().projectId
+        && incoming().applicantId == existing().applicantId
+        && incoming().projectOwnerId == existing().projectOwnerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (isAdmin() || existing().projectOwnerId == request.auth.uid);
+      allow delete: if isValidId(applicationId) && isVerified() && (existing().applicantId == request.auth.uid || existing().projectOwnerId == request.auth.uid || isAdmin());
+    }
+
+    match /projectInvitations/{invitationId} {
+      allow get: if isValidId(invitationId) && ((isSignedIn() && (resource.data.senderId == request.auth.uid || resource.data.recipientId == request.auth.uid)) || isAdmin());
+      allow list: if (isSignedIn() && (resource.data.senderId == request.auth.uid || resource.data.recipientId == request.auth.uid)) || isAdmin();
+      allow create: if isValidId(invitationId)
+        && isVerified()
+        && isValidProjectInvitation(incoming())
+        && incoming().senderId == request.auth.uid
+        && incoming().senderId != incoming().recipientId
+        && incoming().status == 'PENDING'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(invitationId)
+        && isVerified()
+        && isValidProjectInvitation(incoming())
+        && incoming().senderId == existing().senderId
+        && incoming().recipientId == existing().recipientId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().recipientId == request.auth.uid
+            && existing().status == 'PENDING'
+            && incoming().status in ['ACCEPTED', 'DECLINED']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(invitationId) && isVerified() && (existing().senderId == request.auth.uid || existing().recipientId == request.auth.uid || isAdmin());
+    }
+
+    match /projectReviews/{reviewId} {
+      allow get: if isValidId(reviewId);
+      allow list: if resource.data.targetUserId is string;
+      allow create: if isValidId(reviewId)
+        && isVerified()
+        && isValidProjectReview(incoming())
+        && incoming().reviewerId == request.auth.uid
+        && incoming().reviewerId != incoming().targetUserId
+        && incoming().reported == false
+        && !('responseText' in incoming())
+        && incoming().createdAt == request.time
+        && reviewId == (incoming().projectId + '_' + request.auth.uid + '_' + incoming().targetUserId)
+        && isProjectMember(incoming().projectId);
+      allow update: if isValidId(reviewId)
+        && isVerified()
+        && isValidProjectReview(incoming())
+        && incoming().projectId == existing().projectId
+        && incoming().reviewerId == existing().reviewerId
+        && incoming().targetUserId == existing().targetUserId
+        && incoming().createdAt == existing().createdAt
+        && (
+          isAdmin() ||
+          (
+            existing().targetUserId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['responseText'])
+          ) ||
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['reported'])
+            && incoming().reported == true
+          )
+        );
+      allow delete: if isValidId(reviewId) && isAdmin();
+    }
+
+    match /achievements/{achievementId} {
+      allow get: if isValidId(achievementId);
+      allow list: if resource.data.userId is string;
+      allow create: if isValidId(achievementId) && isAdmin() && isValidAchievement(incoming()) && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(achievementId) && isAdmin();
     }
 
     match /tracks/{trackId} {
@@ -805,8 +1243,13 @@ service cloud.firestore {
       allow create: if isValidId(notificationId)
         && isVerified()
         && isValidNotification(incoming())
+        && incoming().read == false
         && incoming().createdAt == request.time
-        && (isAdmin() || (incoming().userId == request.auth.uid && incoming().kind in ['COMMUNITY', 'SYSTEM']));
+        && (
+          isAdmin() ||
+          (incoming().userId == request.auth.uid && incoming().kind in ['COMMUNITY', 'SYSTEM']) ||
+          incoming().kind in ['COMMUNITY', 'PROJECT_APPLICATION', 'PROJECT_INVITE', 'PROJECT_MESSAGE', 'PROJECT_TASK', 'EVALUATION']
+        );
       allow update: if isValidId(notificationId)
         && isVerified()
         && isValidNotification(incoming())

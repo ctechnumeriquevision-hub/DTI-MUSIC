@@ -27,6 +27,8 @@ interface EcosystemPageProps {
   events: DtiEvent[];
   myTracks: Track[];
   onRefresh: () => void;
+  onNavigateHallOfFame?: () => void;
+  onNavigateProjects?: () => void;
 }
 
 export function EcosystemPage({
@@ -35,8 +37,10 @@ export function EcosystemPage({
   events,
   myTracks,
   onRefresh,
+  onNavigateHallOfFame,
+  onNavigateProjects,
 }: EcosystemPageProps) {
-  const { firebaseUser, profile, setAuthModalOpen } = useAuth();
+  const { firebaseUser, profile, isVerifiedMember, setAuthModalOpen } = useAuth();
   const [branch, setBranch] = useState<'challenges' | 'production' | 'media' | 'events'>('challenges');
   const [feedback, setFeedback] = useState('');
   const [error, setError] = useState('');
@@ -63,7 +67,7 @@ export function EcosystemPage({
 
   const handleJoinChallenge = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeChallenge || !firebaseUser?.emailVerified || !profile) {
+    if (!activeChallenge || !isVerifiedMember || !firebaseUser || !profile) {
       setAuthModalOpen(true);
       return;
     }
@@ -142,7 +146,7 @@ export function EcosystemPage({
 
   const handleSubmitApplication = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!firebaseUser?.emailVerified) {
+    if (!isVerifiedMember || !firebaseUser) {
       setAuthModalOpen(true);
       return;
     }
@@ -178,7 +182,7 @@ export function EcosystemPage({
   };
 
   const handleRegisterEvent = async (ev: DtiEvent) => {
-    if (!firebaseUser?.emailVerified || !profile) {
+    if (!isVerifiedMember || !firebaseUser || !profile) {
       setAuthModalOpen(true);
       return;
     }
@@ -244,6 +248,39 @@ export function EcosystemPage({
           })}
         </div>
       </div>
+
+      {(onNavigateHallOfFame || onNavigateProjects) && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {onNavigateProjects && (
+            <button
+              type="button"
+              onClick={onNavigateProjects}
+              className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--accent)] text-left flex items-center justify-between gap-3 transition-colors"
+            >
+              <div>
+                <p className="text-xs font-semibold text-[var(--accent-text)]">Collaboration & Carrières</p>
+                <p className="text-sm font-bold text-[var(--text-primary)] mt-0.5">Projets & Collaborations Les Dominants</p>
+                <p className="text-xs text-[var(--text-muted)]">Recrutez une équipe, travaillez en espace privé et sollicitez DTI.</p>
+              </div>
+              <span className="px-3 py-1.5 rounded-xl bg-[var(--accent)] text-white text-xs font-semibold shrink-0">Ouvrir</span>
+            </button>
+          )}
+          {onNavigateHallOfFame && (
+            <button
+              type="button"
+              onClick={onNavigateHallOfFame}
+              className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--accent)] text-left flex items-center justify-between gap-3 transition-colors"
+            >
+              <div>
+                <p className="text-xs font-semibold text-[var(--accent-text)]">Reconnaissance DTI</p>
+                <p className="text-sm font-bold text-[var(--text-primary)] mt-0.5">Les Dominants — Hall of Fame</p>
+                <p className="text-xs text-[var(--text-muted)]">Classements vérifiés, projets remarquables et 8 badges officiels.</p>
+              </div>
+              <span className="px-3 py-1.5 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-[var(--text-primary)] text-xs font-semibold shrink-0">Voir</span>
+            </button>
+          )}
+        </div>
+      )}
 
       {error && (
         <div className="p-3.5 rounded-xl bg-red-600/10 border border-red-600/30 text-xs text-red-700 dark:text-red-300">
