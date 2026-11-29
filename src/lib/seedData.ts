@@ -36,7 +36,8 @@ export interface OnboardingInput {
 
 export async function ensureUserOnboardingDocs(user: User, input: OnboardingInput) {
   const currentYear = new Date().getFullYear();
-  const age = currentYear - input.birthYear;
+  const safeBirthYear = Math.min(2026, Math.max(1900, Math.round(Number(input.birthYear) || 1999)));
+  const age = currentYear - safeBirthYear;
   const isMinor = age < 18;
   const isAdultEligible = age >= 18;
 
@@ -100,7 +101,7 @@ export async function ensureUserOnboardingDocs(user: User, input: OnboardingInpu
   const privatePayload: Record<string, unknown> = {
     uid: user.uid,
     email: clampStr(user.email || `member_${user.uid}@dominants.dtimusic.app`, 200),
-    birthYear: input.birthYear,
+    birthYear: safeBirthYear,
     isMinor,
     parentalConsent: Boolean(input.parentalConsent),
     termsAccepted: Boolean(input.termsAccepted),

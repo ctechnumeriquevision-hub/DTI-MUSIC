@@ -54,7 +54,7 @@ export function AuthModal({ onSignedIn }: AuthModalProps) {
   // Shared Country + Phone
   const [countryCode, setCountryCode] = useState('CI');
   const [phoneLocal, setPhoneLocal] = useState('');
-  const [city, setCity] = useState('Abidjan');
+  const [city, setCity] = useState('');
 
   // Passwords
   const [password, setPassword] = useState('');
@@ -62,7 +62,7 @@ export function AuthModal({ onSignedIn }: AuthModalProps) {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
-  // Email (fallback for Admin/Google recovery)
+  // Email (fallback for Admin/recovery)
   const [email, setEmail] = useState('');
 
   // Profile details
@@ -86,7 +86,52 @@ export function AuthModal({ onSignedIn }: AuthModalProps) {
 
   if (!isOpen) return null;
 
-  const isMinor = new Date().getFullYear() - birthYear < 18;
+  const currentYear = new Date().getFullYear();
+  const isMinor = currentYear - birthYear < 18;
+
+  const formatAuthErrorMessage = (err: unknown, context: 'login' | 'register' | 'reset'): string => {
+    const raw = err instanceof Error ? err.message : String(err || '');
+    const lower = raw.toLowerCase();
+
+    if (lower.includes('invalid-credential') || lower.includes('wrong-password') || lower.includes('user-not-found')) {
+      return 'Numéro ou mot de passe incorrect. Vérifiez l’indicatif pays et vos identifiants.';
+    }
+    if (lower.includes('email-already-in-use')) {
+      return 'Ce numéro de téléphone est déjà enregistré chez Les Dominants. Passez à l’onglet « SE CONNECTER ».';
+    }
+    if (lower.includes('operation-not-allowed')) {
+      return 'Activez le fournisseur « Email/Mot de passe » (Email/Password) dans Firebase Console > Authentication > Sign-in method pour autoriser la création de compte.';
+    }
+    if (lower.includes('too-many-requests')) {
+      return 'Trop de tentatives rapprochées. Patientez quelques instants avant de réessayer.';
+    }
+    if (
+      lower.includes('failed to fetch') ||
+      lower.includes('network-request-failed') ||
+      lower.includes('networkerror') ||
+      lower.includes('client is offline') ||
+      lower.includes('unavailable')
+    ) {
+      return 'Connexion aux serveurs Firebase interrompue (erreur réseau). Vérifiez votre connexion Internet, désactivez tout bloqueur de publicités ou VPN bloquant googleapis.com, puis réessayez.';
+    }
+
+    // Parse structured FirestoreErrorInfo JSON if thrown by handleFirestoreError
+    try {
+      const parsed = JSON.parse(raw) as { error?: string; path?: string };
+      if (parsed?.error) {
+        if (parsed.error.toLowerCase().includes('permission-denied') || parsed.error.toLowerCase().includes('insufficient permissions')) {
+          return 'Enregistrement refusé par les règles de sécurité Firestore. Vérifiez que tous les champs obligatoires sont valides.';
+        }
+        return `Enregistrement Firebase impossible (${parsed.path || 'profil'}) : ${parsed.error}`;
+      }
+    } catch {
+      // plain string error
+    }
+
+    if (context === 'login') return raw || 'Connexion impossible.';
+    if (context === 'reset') return raw || 'Impossible d’envoyer le lien de récupération.';
+    return raw || 'Impossible de créer votre compte.';
+  };
 
   const handleSelectRoleCard = (cardId: PrimaryRegistrationRole, defaultProf: ProfessionCode) => {
     setSelectedCard(cardId);
@@ -113,16 +158,7 @@ export function AuthModal({ onSignedIn }: AuthModalProps) {
         onSignedIn?.(loaded);
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Connexion impossible.';
-      if (msg.includes('invalid-credential') || msg.includes('wrong-password') || msg.includes('user-not-found')) {
-        setError('Numéro ou mot de passe incorrect. Vérifiez l’indicatif pays et vos identifiants.');
-      } else if (msg.includes('operation-not-allowed')) {
-        setError(
-          'Activez le fournisseur « Email/Password » dans Firebase Console > Authentication > Sign-in method pour activer la connexion.'
-        );
-      } else {
-        setError(msg);
-      }
+      setError(formatAuthErrorMessage(err, 'login'));
     } finally {
       setBusy(false);
     }
@@ -137,7 +173,7 @@ export function AuthModal({ onSignedIn }: AuthModalProps) {
       await resetPassword(email.trim());
       setNotice('Un lien de réinitialisation a été envoyé si cette adresse email de récupération est associée à un compte.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Impossible d’envoyer le lien de récupération.');
+      setError(formatAuthErrorMessage(err, 'reset'));
     } finally {
       setBusy(false);
     }
@@ -156,6 +192,11 @@ export function AuthModal({ onSignedIn }: AuthModalProps) {
     const e164Phone = normalizePhoneE164(selectedCountry.dialCode, phoneLocal);
     if (!e164Phone) {
       setError(`Veuillez saisir un numéro de téléphone valide (${selectedCountry.flag} ${selectedCountry.dialCode}).`);
+      return;
+    }
+
+    if (!Number.isFinite(birthYear) || birthYear < 1920 || birthYear > currentYear) {
+      setError(`Veuillez saisir une année de naissance valide (entre 1920 et ${currentYear}).`);
       return;
     }
 
@@ -221,16 +262,7 @@ export function AuthModal({ onSignedIn }: AuthModalProps) {
         setMode('welcome');
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Impossible de créer votre compte.';
-      if (msg.includes('email-already-in-use')) {
-        setError('Ce numéro de téléphone est déjà enregistré chez Les Dominants. Passez à la connexion.');
-      } else if (msg.includes('operation-not-allowed')) {
-        setError(
-          'La création de compte nécessite que le fournisseur « Email/Password » soit activé dans Firebase Console > Authentication > Sign-in method.'
-        );
-      } else {
-        setError(msg);
-      }
+      setError(formatAuthErrorMessage(err, 'register'));
     } finally {
       setBusy(false);
     }

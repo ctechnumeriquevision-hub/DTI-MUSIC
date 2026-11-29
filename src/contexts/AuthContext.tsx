@@ -1,6 +1,7 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   createUserWithEmailAndPassword,
+  deleteUser,
   onAuthStateChanged,
   sendEmailVerification,
   sendPasswordResetEmail,
@@ -59,6 +60,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [needsOnboarding, setNeedsOnboarding] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [lastSignedInProfile, setLastSignedInProfile] = useState<UserPublic | null>(null);
+  const suppressAuthListenerRef = useRef(false);
 
   const loadUserRecords = useCallback(async (user: User | null): Promise<UserPublic | null> => {
     if (!user) {
@@ -120,8 +122,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (user) => {
+      if (suppressAuthListenerRef.current) return;
       setFirebaseUser(user);
-      void loadUserRecords(user);
+      void loadUserRecords(user).catch((err) => {
+        console.error('Auth listener record load error:', err);
+      });
     });
     return () => unsub();
   }, [loadUserRecords]);
@@ -136,12 +141,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signInWithEmail = useCallback(
     async (email: string, password: string) => {
-      const cred = await signInWithEmailAndPassword(auth, email, password);
-      const loaded = await loadUserRecords(cred.user);
-      if (loaded) {
-        setAuthModalOpen(false);
+      suppressAuthListenerRef.current = true;
+      try {
+        const cred = await signInWithEmailAndPassword(auth, email, password);
+        setFirebaseUser(cred.user);
+        const loaded = await loadUserRecords(cred.user);
+        if (loaded) {
+          setAuthModalOpen(false);
+        }
+        return loaded;
+      } finally {
+        suppressAuthListenerRef.current = false;
       }
-      return loaded;
     },
     [loadUserRecords]
   );
@@ -149,25 +160,37 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const signInWithPhone = useCallback(
     async (e164Phone: string, password: string) => {
       const mappedEmail = phoneToFirebaseAuthEmail(e164Phone);
-      const cred = await signInWithEmailAndPassword(auth, mappedEmail, password);
-      const loaded = await loadUserRecords(cred.user);
-      if (loaded) {
-        setAuthModalOpen(false);
+      suppressAuthListenerRef.current = true;
+      try {
+        const cred = await signInWithEmailAndPassword(auth, mappedEmail, password);
+        setFirebaseUser(cred.user);
+        const loaded = await loadUserRecords(cred.user);
+        if (loaded) {
+          setAuthModalOpen(false);
+        }
+        return loaded;
+      } finally {
+        suppressAuthListenerRef.current = false;
       }
-      return loaded;
     },
     [loadUserRecords]
   );
 
   const signUpWithEmail = useCallback(
     async (email: string, password: string, onboarding: OnboardingInput) => {
-      const cred = await createUserWithEmailAndPassword(auth, email, password);
-      await updateProfile(cred.user, { displayName: onboarding.displayName });
-      await sendEmailVerification(cred.user);
-      if (cred.user.emailVerified) {
-        await ensureUserOnboardingDocs(cred.user, onboarding);
+      suppressAuthListenerRef.current = true;
+      try {
+        const cred = await createUserWithEmailAndPassword(auth, email, password);
+        await updateProfile(cred.user, { displayName: onboarding.displayName }).catch(() => undefined);
+        await sendEmailVerification(cred.user);
+        if (cred.user.emailVerified) {
+          await ensureUserOnboardingDocs(cred.user, onboarding);
+        }
+        setFirebaseUser(cred.user);
+        await loadUserRecords(cred.user);
+      } finally {
+        suppressAuthListenerRef.current = false;
       }
-      await loadUserRecords(cred.user);
     },
     [loadUserRecords]
   );
@@ -175,18 +198,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const signUpWithPhone = useCallback(
     async (e164Phone: string, password: string, onboarding: OnboardingInput) => {
       const mappedEmail = phoneToFirebaseAuthEmail(e164Phone);
-      const cred = await createUserWithEmailAndPassword(auth, mappedEmail, password);
-      await updateProfile(cred.user, { displayName: onboarding.displayName });
-      await ensureUserOnboardingDocs(cred.user, {
-        ...onboarding,
-        phoneNumber: e164Phone,
-      });
-      // Sign out immediately so the confirmation screen leads cleanly to Login as requested
-      await signOut(auth);
-      setFirebaseUser(null);
-      setProfile(null);
-      setPrivateProfile(null);
-      setNeedsOnboarding(false);
+      suppressAuthListenerRef.current = true;
+      try {
+        const cred = await createUserWithEmailAndPassword(auth, mappedEmail, password);
+        try {
+          await updateProfile(cred.user, { displayName: onboarding.displayName }).catch(() => undefined);
+          await ensureUserOnboardingDocs(cred.user, {
+            ...onboarding,
+            phoneNumber: e164Phone,
+          });
+        } catch (writeErr) {
+          // Clean up orphaned Auth account so the user can retry registration cleanly
+          await deleteUser(cred.user).catch(() => undefined);
+          throw writeErr;
+        }
+        // Sign out immediately so the confirmation screen leads cleanly to Login as requested
+        await signOut(auth);
+        setFirebaseUser(null);
+        setProfile(null);
+        setPrivateProfile(null);
+        setNeedsOnboarding(false);
+      } finally {
+        suppressAuthListenerRef.current = false;
+      }
     },
     []
   );
