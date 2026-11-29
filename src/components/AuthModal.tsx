@@ -1,17 +1,18 @@
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   CheckCircle2,
+  Eye,
+  EyeOff,
   Headphones,
   Mic2,
-  Smartphone,
   Users,
   Video,
   X,
 } from 'lucide-react';
-import { ConfirmationResult, RecaptchaVerifier } from 'firebase/auth';
 import { useAuth } from '../contexts/AuthContext';
 import {
   COUNTRY_DIAL_OPTIONS,
+  evaluatePasswordStrength,
   getCountryByCode,
   normalizePhoneE164,
 } from '../lib/countries';
@@ -23,13 +24,6 @@ import {
   ProfessionCode,
   UserPublic,
 } from '../types/dti';
-import { auth } from '../lib/firebase';
-
-declare global {
-  interface Window {
-    recaptchaVerifier?: RecaptchaVerifier;
-  }
-}
 
 interface AuthModalProps {
   onSignedIn?: (profile: UserPublic | null) => void;
@@ -41,23 +35,25 @@ export function AuthModal({ onSignedIn }: AuthModalProps) {
     needsOnboarding,
     authModalOpen,
     setAuthModalOpen,
-    requestPhoneOtp,
-    verifyAndSignInPhone,
-    resetPassword,
+    signInWithPhone,
+    signUpWithPhone,
     completeOnboarding,
   } = useAuth();
 
-  const [mode, setMode] = useState<'login' | 'register' | 'reset'>('login');
-  const [step, setStep] = useState<'phone_input' | 'otp_input'>('phone_input');
+  const [mode, setMode] = useState<'login' | 'register'>('login');
 
   // Shared Country + Phone
   const [countryCode, setCountryCode] = useState('CI');
   const [phoneLocal, setPhoneLocal] = useState('');
   const [city, setCity] = useState('');
-  const [otpCode, setOtpCode] = useState('');
-  const [confirmationResult, setConfirmationResult] = useState<ConfirmationResult | null>(null);
 
-  // Profile details (vrai nom, nom d'artiste, etc.)
+  // Passwords (confirmed twice in registration)
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+
+  // Profile details (Vrai nom, vrai nom d'artiste)
   const [fullName, setFullName] = useState(firebaseUser?.displayName || '');
   const [stageName, setStageName] = useState('');
   const [selectedCard, setSelectedCard] = useState<PrimaryRegistrationRole>('ARTIST');
@@ -66,31 +62,15 @@ export function AuthModal({ onSignedIn }: AuthModalProps) {
   const [birthYear, setBirthYear] = useState(1999);
   const [parentalConsent, setParentalConsent] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(true);
-  const [email, setEmail] = useState('');
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
   const selectedCountry = useMemo(() => getCountryByCode(countryCode), [countryCode]);
+  const pwEval = useMemo(() => evaluatePasswordStrength(password), [password]);
   const showOnboardingOnly = Boolean(firebaseUser && needsOnboarding);
   const isOpen = authModalOpen || showOnboardingOnly;
-
-  // Initialize reCAPTCHA verifier
-  useEffect(() => {
-    if (isOpen && !window.recaptchaVerifier) {
-      try {
-        window.recaptchaVerifier = new RecaptchaVerifier(auth, 'recaptcha-container', {
-          size: 'invisible',
-          callback: () => {
-            // reCAPTCHA solved
-          },
-        });
-      } catch (e) {
-        console.error('RecaptchaVerifier init error:', e);
-      }
-    }
-  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -101,19 +81,16 @@ export function AuthModal({ onSignedIn }: AuthModalProps) {
     const raw = err instanceof Error ? err.message : String(err || '');
     const lower = raw.toLowerCase();
 
-    if (lower.includes('invalid-verification-code') || lower.includes('code-expired')) {
-      return 'Code de vérification SMS incorrect ou expiré. Veuillez réessayer.';
+    if (lower.includes('invalid-credential') || lower.includes('wrong-password') || lower.includes('user-not-found')) {
+      return 'Numéro ou mot de passe incorrect. Vérifiez vos identifiants.';
+    }
+    if (lower.includes('email-already-in-use')) {
+      return 'Ce numéro de téléphone est déjà enregistré chez Les Dominants. Passez à l’onglet « SE CONNECTER ».';
     }
     if (lower.includes('too-many-requests')) {
       return 'Trop de tentatives rapprochées. Patientez quelques instants avant de réessayer.';
     }
-    if (lower.includes('quota-exceeded')) {
-      return 'Quota SMS Firebase atteint pour aujourd’hui.';
-    }
-    if (lower.includes('network')) {
-      return 'Problème de connexion réseau avec Firebase.';
-    }
-    return raw || 'Une erreur est survenue lors de l’authentification par téléphone.';
+    return raw || 'Une erreur est survenue.';
   };
 
   const handleSelectRoleCard = (cardId: PrimaryRegistrationRole, defaultProf: ProfessionCode) => {
@@ -121,88 +98,19 @@ export function AuthModal({ onSignedIn }: AuthModalProps) {
     setProfession(defaultProf);
   };
 
-  const handleRequestOtp = async (e: React.FormEvent) => {
+  const handleSubmitLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setNotice('');
-
-    const e164 = normalizePhoneE164(selectedCountry.dialCode, phoneLocal);
-    if (!e164) {
-      setError('Veuillez saisir un numéro de téléphone valide avec votre indicatif pays.');
-      return;
-    }
-
-    if (mode === 'register') {
-      if (!fullName.trim() || fullName.trim().length < 2) {
-        setError('Veuillez saisir votre vrai nom complet.');
-        return;
-      }
-      if (!termsAccepted) {
-        setError('Vous devez accepter la charte de la communauté Les Dominants.');
-        return;
-      }
-      if (isMinor && !parentalConsent) {
-        setError('Pour les comptes mineurs (< 18 ans), l’autorisation parentale est obligatoire.');
-        return;
-      }
-    }
-
     setBusy(true);
-    try {
-      const verifier = window.recaptchaVerifier || new RecaptchaVerifier(auth, 'recaptcha-container', { size: 'invisible' });
-      window.recaptchaVerifier = verifier;
-
-      const confRes = await requestPhoneOtp(e164, verifier);
-      setConfirmationResult(confRes);
-      setStep('otp_input');
-      setNotice(`Un code de confirmation SMS a été envoyé au ${selectedCountry.dialCode} ${phoneLocal}.`);
-    } catch (err: unknown) {
-      setError(formatAuthErrorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleConfirmOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!confirmationResult) return;
-    setError('');
-    setNotice('');
-    setBusy(true);
-
     try {
       const e164 = normalizePhoneE164(selectedCountry.dialCode, phoneLocal);
-      const profDef = ALL_PROFESSIONS.find((p) => p.code === profession) || ALL_PROFESSIONS[0];
-      const baseUsername = (fullName.trim() || phoneLocal)
-        .toLowerCase()
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .replace(/[^a-z0-9]+/g, '_')
-        .replace(/^_+|_+$/g, '')
-        .slice(0, 20);
-      const uniqueUsername = `${baseUsername || 'dominant'}_${(e164 || phoneLocal).slice(-4)}`;
-
-      const onboardingPayload = mode === 'register' || showOnboardingOnly ? {
-        displayName: fullName.trim() || `Membre ${phoneLocal}`,
-        username: uniqueUsername,
-        stageName: stageName.trim() || undefined,
-        city: city.trim() || undefined,
-        country: selectedCountry.name,
-        countryCode: selectedCountry.code,
-        phoneNumber: e164 || undefined,
-        accountType: profDef.accountType,
-        role: profDef.userRole,
-        profession: profDef.code,
-        genre,
-        birthYear: Number(birthYear),
-        parentalConsent,
-        termsAccepted,
-      } : undefined;
-
-      const loaded = await verifyAndSignInPhone(confirmationResult, otpCode.trim(), onboardingPayload);
-      if (showOnboardingOnly && onboardingPayload) {
-        await completeOnboarding(onboardingPayload);
+      if (!e164) {
+        setError('Veuillez saisir un numéro de téléphone valide.');
+        setBusy(false);
+        return;
       }
+      const loaded = await signInWithPhone(e164, password);
       onSignedIn?.(loaded);
     } catch (err: unknown) {
       setError(formatAuthErrorMessage(err));
@@ -211,19 +119,87 @@ export function AuthModal({ onSignedIn }: AuthModalProps) {
     }
   };
 
-  const handleSubmitReset = async (e: React.FormEvent) => {
+  const handleSubmitRegistration = async (e: React.FormEvent) => {
     e.preventDefault();
-    setBusy(true);
     setError('');
     setNotice('');
-    try {
-      if (!email.trim()) {
-        setError('Veuillez saisir votre email de récupération.');
-        setBusy(false);
+
+    if (!fullName.trim() || fullName.trim().length < 2) {
+      setError('Veuillez saisir votre vrai nom complet.');
+      return;
+    }
+    if (!stageName.trim() || stageName.trim().length < 2) {
+      setError('Veuillez saisir votre vrai nom d’artiste.');
+      return;
+    }
+
+    const e164Phone = normalizePhoneE164(selectedCountry.dialCode, phoneLocal);
+    if (!e164Phone) {
+      setError(`Veuillez saisir un numéro de téléphone valide (${selectedCountry.flag} ${selectedCountry.dialCode}).`);
+      return;
+    }
+
+    if (!showOnboardingOnly) {
+      if (!pwEval.valid) {
+        setError('Le mot de passe doit contenir au moins 8 caractères avec des lettres et des chiffres.');
         return;
       }
-      await resetPassword(email.trim());
-      setNotice('Un lien de réinitialisation a été envoyé à votre email de récupération.');
+      if (password !== confirmPassword) {
+        setError('Les mots de passe ne correspondent pas (veuillez confirmer deux fois).');
+        return;
+      }
+    }
+
+    if (!termsAccepted) {
+      setError('Vous devez accepter la charte de la communauté Les Dominants.');
+      return;
+    }
+
+    if (isMinor && !parentalConsent) {
+      setError('Pour les comptes mineurs (< 18 ans), l’autorisation parentale est obligatoire.');
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const profDef = ALL_PROFESSIONS.find((p) => p.code === profession) || ALL_PROFESSIONS[0];
+      const baseUsername = fullName
+        .trim()
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .slice(0, 20);
+      const uniqueUsername = `${baseUsername || 'dominant'}_${e164Phone.slice(-4)}`;
+
+      const onboardingPayload = {
+        displayName: fullName.trim(),
+        username: uniqueUsername,
+        stageName: stageName.trim(),
+        city: city.trim() || undefined,
+        country: selectedCountry.name,
+        countryCode: selectedCountry.code,
+        phoneNumber: e164Phone,
+        accountType: profDef.accountType,
+        role: profDef.userRole,
+        profession: profDef.code,
+        genre,
+        birthYear: Number(birthYear),
+        parentalConsent,
+        termsAccepted,
+      };
+
+      if (showOnboardingOnly) {
+        const loaded = await completeOnboarding(onboardingPayload);
+        onSignedIn?.(loaded);
+      } else {
+        await signUpWithPhone(e164Phone, password, onboardingPayload);
+        setPassword('');
+        setConfirmPassword('');
+        setNotice('Compte créé avec succès ! Connectez-vous ci-dessous avec votre numéro et votre mot de passe.');
+        setMode('login');
+      }
     } catch (err) {
       setError(formatAuthErrorMessage(err));
     } finally {
@@ -248,19 +224,17 @@ export function AuthModal({ onSignedIn }: AuthModalProps) {
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
             <p className="text-[11px] font-semibold tracking-wider uppercase text-[var(--accent-text)]">
-              Authentification Téléphone · LES DOMINANTS
+              Communauté officielle · LES DOMINANTS
             </p>
             <h2 className="text-lg sm:text-xl font-bold text-[var(--text-primary)] mt-0.5">
               {showOnboardingOnly
                 ? 'Finaliser votre profil'
                 : mode === 'login'
-                  ? 'Connexion par Numéro'
-                  : mode === 'register'
-                    ? 'Création de Compte (Numéro)'
-                    : 'Récupération de compte'}
+                  ? 'Connexion par Numéro et Mot de passe'
+                  : 'Création de Compte (Vrai nom, Nom d’artiste, Numéro)'}
             </h2>
             <p className="text-xs text-[var(--text-muted)] mt-0.5">
-              Connexion sécurisée par SMS Firebase · DTI MUSIC
+              Accès direct à votre espace dashboard · DTI MUSIC
             </p>
           </div>
           {!showOnboardingOnly && (
@@ -296,7 +270,6 @@ export function AuthModal({ onSignedIn }: AuthModalProps) {
                 setError('');
                 setNotice('');
                 setMode('login');
-                setStep('phone_input');
               }}
               className={`flex-1 py-2 text-xs font-semibold rounded-lg transition-colors ${
                 mode === 'login'
@@ -312,7 +285,6 @@ export function AuthModal({ onSignedIn }: AuthModalProps) {
                 setError('');
                 setNotice('');
                 setMode('register');
-                setStep('phone_input');
               }}
               className={`flex-1 py-2 text-xs font-semibold rounded-lg transition-colors ${
                 mode === 'register'
@@ -322,254 +294,281 @@ export function AuthModal({ onSignedIn }: AuthModalProps) {
             >
               CRÉER UN COMPTE
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                setError('');
-                setNotice('');
-                setMode('reset');
-              }}
-              className={`flex-1 py-2 text-xs font-semibold rounded-lg transition-colors ${
-                mode === 'reset'
-                  ? 'bg-[var(--accent)] text-white'
-                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              Récupération
-            </button>
           </div>
         )}
 
-        {/* RESET PASSWORD */}
-        {!showOnboardingOnly && mode === 'reset' && (
-          <form onSubmit={handleSubmitReset} className="space-y-4">
-            <div className="p-3.5 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-xs text-[var(--text-muted)] leading-relaxed">
-              Saisissez votre email de récupération associé à votre compte téléphone.
+        {/* LOGIN FORM */}
+        {!showOnboardingOnly && mode === 'login' && (
+          <form onSubmit={handleSubmitLogin} className="space-y-4">
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs text-[var(--text-muted)] mb-1.5">Pays & Indicatif</label>
+                <select
+                  value={countryCode}
+                  onChange={(e) => setCountryCode(e.target.value)}
+                  className={inputClass}
+                >
+                  {COUNTRY_DIAL_OPTIONS.map((c) => (
+                    <option key={c.code} value={c.code}>
+                      {c.flag} {c.name} ({c.dialCode})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs text-[var(--text-muted)] mb-1.5">Numéro de téléphone</label>
+                <div className="flex items-center gap-2">
+                  <div className="px-3 py-2.5 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-sm font-mono font-semibold text-[var(--text-primary)] whitespace-nowrap shrink-0">
+                    {selectedCountry.flag} {selectedCountry.dialCode}
+                  </div>
+                  <input
+                    type="tel"
+                    required
+                    value={phoneLocal}
+                    onChange={(e) => setPhoneLocal(e.target.value)}
+                    placeholder={selectedCountry.placeholder}
+                    className={`${inputClass} font-mono`}
+                  />
+                </div>
+              </div>
             </div>
+
             <div>
-              <label className="block text-xs text-[var(--text-muted)] mb-1.5">Email de récupération</label>
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="votre@email.com"
-                className={inputClass}
-              />
+              <label className="block text-xs text-[var(--text-muted)] mb-1.5">Mot de passe</label>
+              <div className="relative">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Votre mot de passe"
+                  className={`${inputClass} pr-11`}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
             </div>
+
             <button
               type="submit"
               disabled={busy}
-              className="w-full py-2.5 px-4 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-sm font-semibold transition-colors"
+              className="w-full py-3 px-4 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-sm font-bold transition-colors shadow-lg"
             >
-              Envoyer le lien de récupération
+              {busy ? 'Connexion en cours...' : 'SE CONNECTER (OUVRIR LE DASHBOARD)'}
             </button>
-            <button
-              type="button"
-              onClick={() => setMode('login')}
-              className="w-full text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] text-center pt-2"
-            >
-              Retour à la connexion par téléphone
-            </button>
+
+            <div className="text-center pt-2">
+              <button
+                type="button"
+                onClick={() => setMode('register')}
+                className="text-xs text-[var(--accent-text)] font-semibold hover:underline"
+              >
+                Pas encore de compte ? Créer un compte
+              </button>
+            </div>
           </form>
         )}
 
-        {/* PHONE / OTP FLOW */}
-        {mode !== 'reset' && (
-          <div className="space-y-4">
-            {step === 'phone_input' ? (
-              <form onSubmit={handleRequestOtp} className="space-y-4">
-                {/* Registration fields if register mode */}
-                {(mode === 'register' || showOnboardingOnly) && (
-                  <div className="space-y-3 p-3.5 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)]">
-                    <p className="text-xs font-bold text-[var(--text-primary)] mb-1">Informations du compte</p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-xs text-[var(--text-muted)] mb-1">Vrai nom *</label>
-                        <input
-                          type="text"
-                          required
-                          value={fullName}
-                          onChange={(e) => setFullName(e.target.value)}
-                          placeholder="Ex: Kouamé Yao"
-                          className={inputClass}
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs text-[var(--text-muted)] mb-1">Vrai nom d'artiste / Pseudo *</label>
-                        <input
-                          type="text"
-                          required
-                          value={stageName}
-                          onChange={(e) => setStageName(e.target.value)}
-                          placeholder="Ex: K-Yao Official"
-                          className={inputClass}
-                        />
-                      </div>
-                    </div>
+        {/* REGISTRATION / ONBOARDING FORM */}
+        {(showOnboardingOnly || mode === 'register') && (
+          <form onSubmit={handleSubmitRegistration} className="space-y-4">
+            {/* Vrai nom & Vrai nom d'artiste */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs text-[var(--text-muted)] mb-1">Vrai nom complet *</label>
+                <input
+                  type="text"
+                  required
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  placeholder="Ex: Kouamé Yao"
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-[var(--text-muted)] mb-1">Vrai nom d’artiste *</label>
+                <input
+                  type="text"
+                  required
+                  value={stageName}
+                  onChange={(e) => setStageName(e.target.value)}
+                  placeholder="Ex: K-Yao Official"
+                  className={inputClass}
+                />
+              </div>
+            </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                      <div>
-                        <label className="block text-xs text-[var(--text-muted)] mb-1">Ville</label>
-                        <input
-                          type="text"
-                          value={city}
-                          onChange={(e) => setCity(e.target.value)}
-                          placeholder="Ex: Abidjan, Dakar..."
-                          className={inputClass}
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs text-[var(--text-muted)] mb-1">Année de naissance</label>
-                        <input
-                          type="number"
-                          value={birthYear}
-                          onChange={(e) => setBirthYear(Number(e.target.value))}
-                          className={`${inputClass} font-mono`}
-                        />
-                      </div>
-                    </div>
-
-                    {/* Rôle */}
-                    <div className="pt-2">
-                      <label className="block text-xs font-semibold text-[var(--text-primary)] mb-2">
-                        Rôle principal chez Les Dominants :
-                      </label>
-                      <div className="grid grid-cols-2 gap-2">
-                        {PRIMARY_REGISTRATION_CARDS.map((card) => {
-                          const Icon = cardIcons[card.id];
-                          const active = selectedCard === card.id;
-                          return (
-                            <button
-                              key={card.id}
-                              type="button"
-                              onClick={() => handleSelectRoleCard(card.id, card.profession)}
-                              className={`p-2.5 rounded-lg border text-left text-xs flex items-center gap-2 ${
-                                active
-                                  ? 'bg-[var(--accent-soft)] border-[var(--accent)] font-bold text-[var(--text-primary)]'
-                                  : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-muted)]'
-                              }`}
-                            >
-                              <Icon className="w-4 h-4 shrink-0 text-[var(--accent-text)]" />
-                              <span className="truncate">{card.title}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* Country & Phone input */}
-                <div className="space-y-3">
-                  <div>
-                    <label className="block text-xs text-[var(--text-muted)] mb-1.5">Pays & Indicatif téléphonique</label>
-                    <select
-                      value={countryCode}
-                      onChange={(e) => setCountryCode(e.target.value)}
-                      className={inputClass}
-                    >
-                      {COUNTRY_DIAL_OPTIONS.map((c) => (
-                        <option key={c.code} value={c.code}>
-                          {c.flag} {c.name} ({c.dialCode})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs text-[var(--text-muted)] mb-1.5">Numéro de téléphone *</label>
-                    <div className="flex items-center gap-2">
-                      <div className="px-3 py-2.5 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-sm font-mono font-semibold text-[var(--text-primary)] whitespace-nowrap shrink-0">
-                        {selectedCountry.flag} {selectedCountry.dialCode}
-                      </div>
-                      <input
-                        type="tel"
-                        required
-                        value={phoneLocal}
-                        onChange={(e) => setPhoneLocal(e.target.value)}
-                        placeholder={selectedCountry.placeholder}
-                        className={`${inputClass} font-mono`}
-                      />
-                    </div>
-                  </div>
+            {/* Pays & Numéro de téléphone */}
+            <div className="p-3.5 rounded-2xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)] space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs text-[var(--text-muted)] mb-1">Pays *</label>
+                  <select
+                    value={countryCode}
+                    onChange={(e) => setCountryCode(e.target.value)}
+                    className="w-full px-3 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)]"
+                  >
+                    {COUNTRY_DIAL_OPTIONS.map((c) => (
+                      <option key={c.code} value={c.code}>
+                        {c.flag} {c.name} ({c.dialCode})
+                      </option>
+                    ))}
+                  </select>
                 </div>
-
-                {/* Terms / Consent */}
-                {(mode === 'register' || showOnboardingOnly) && (
-                  <div className="space-y-2 text-xs">
-                    {isMinor && (
-                      <label className="flex items-start gap-2 text-amber-700 dark:text-amber-300 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={parentalConsent}
-                          onChange={(e) => setParentalConsent(e.target.checked)}
-                          className="mt-0.5 accent-[#DC2626]"
-                        />
-                        <span>J'ai l'autorisation parentale requise.</span>
-                      </label>
-                    )}
-                    <label className="flex items-start gap-2 text-[var(--text-muted)] cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={termsAccepted}
-                        onChange={(e) => setTermsAccepted(e.target.checked)}
-                        className="mt-0.5 accent-[#DC2626]"
-                      />
-                      <span>J'accepte la charte et les conditions Les Dominants.</span>
-                    </label>
-                  </div>
-                )}
-
-                {/* Invisible reCAPTCHA container */}
-                <div id="recaptcha-container"></div>
-
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="w-full py-3 px-4 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-sm font-bold transition-colors flex items-center justify-center gap-2"
-                >
-                  <Smartphone className="w-4 h-4" />
-                  {busy ? 'Envoi du code SMS...' : 'RECEVOIR LE CODE SMS'}
-                </button>
-              </form>
-            ) : (
-              /* OTP VERIFICATION STEP */
-              <form onSubmit={handleConfirmOtp} className="space-y-4">
-                <div className="p-4 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)] space-y-2 text-center">
-                  <p className="text-xs text-[var(--text-muted)]">
-                    Entrez le code à 6 chiffres reçu par SMS au <strong className="text-[var(--text-primary)]">{selectedCountry.dialCode} {phoneLocal}</strong>
-                  </p>
+                <div>
+                  <label className="block text-xs text-[var(--text-muted)] mb-1">Ville</label>
                   <input
                     type="text"
-                    maxLength={6}
-                    required
-                    value={otpCode}
-                    onChange={(e) => setOtpCode(e.target.value)}
-                    placeholder="123456"
-                    className="w-48 mx-auto text-center px-4 py-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-2xl font-mono tracking-widest text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
+                    value={city}
+                    onChange={(e) => setCity(e.target.value)}
+                    placeholder="Ex: Abidjan, Dakar..."
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)]"
                   />
                 </div>
+              </div>
 
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setStep('phone_input')}
-                    className="w-1/3 py-3 px-3 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-xs font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                  >
-                    Modifier le numéro
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={busy || otpCode.trim().length < 6}
-                    className="w-2/3 py-3 px-4 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-sm font-bold transition-colors"
-                  >
-                    {busy ? 'Vérification...' : 'VALIDER ET ACCÉDER AU DASHBOARD'}
-                  </button>
+              <div>
+                <label className="block text-xs text-[var(--text-muted)] mb-1">Numéro de téléphone *</label>
+                <div className="flex items-center gap-2">
+                  <div className="px-3 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm font-mono font-semibold text-[var(--text-primary)] whitespace-nowrap shrink-0">
+                    {selectedCountry.flag} {selectedCountry.dialCode}
+                  </div>
+                  <input
+                    type="tel"
+                    required
+                    value={phoneLocal}
+                    onChange={(e) => setPhoneLocal(e.target.value)}
+                    placeholder={selectedCountry.placeholder}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm font-mono text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
+                  />
                 </div>
-              </form>
+              </div>
+            </div>
+
+            {/* Rôle */}
+            <div className="space-y-2">
+              <label className="block text-xs font-semibold text-[var(--text-primary)]">
+                Rôle chez Les Dominants *
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {PRIMARY_REGISTRATION_CARDS.map((card) => {
+                  const Icon = cardIcons[card.id];
+                  const active = selectedCard === card.id;
+                  return (
+                    <button
+                      key={card.id}
+                      type="button"
+                      onClick={() => handleSelectRoleCard(card.id, card.profession)}
+                      className={`text-left p-3 rounded-xl border transition-all flex items-center gap-3 ${
+                        active
+                          ? 'bg-[var(--accent-soft)] border-[var(--accent)] ring-1 ring-[var(--accent)]'
+                          : 'bg-[var(--bg-canvas)] border-[var(--border-subtle)]'
+                      }`}
+                    >
+                      <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${active ? 'bg-[var(--accent)] text-white' : 'bg-[var(--bg-surface)] text-[var(--accent-text)]'}`}>
+                        <Icon className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-[var(--text-primary)]">{card.title}</p>
+                        <p className="text-[10px] text-[var(--text-muted)] truncate">{card.subtitle}</p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Mots de passe confirmés deux fois */}
+            {!showOnboardingOnly && (
+              <div className="space-y-3 p-3.5 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)]">
+                <p className="text-xs font-bold text-[var(--text-primary)]">Mot de passe (à confirmer deux fois) *</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs text-[var(--text-muted)] mb-1">Mot de passe</label>
+                    <div className="relative">
+                      <input
+                        type={showPassword ? 'text' : 'password'}
+                        required
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="8+ caractères"
+                        className={`${inputClass} pr-10`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((v) => !v)}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-[var(--text-muted)]"
+                      >
+                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-xs text-[var(--text-muted)] mb-1">Confirmer le mot de passe</label>
+                    <div className="relative">
+                      <input
+                        type={showConfirmPassword ? 'text' : 'password'}
+                        required
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        placeholder="Retapez le mot de passe"
+                        className={`${inputClass} pr-10`}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowConfirmPassword((v) => !v)}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-[var(--text-muted)]"
+                      >
+                        {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                <div className="flex justify-between text-[11px]">
+                  <span className={pwEval.valid ? 'text-emerald-600 dark:text-emerald-400' : 'text-[var(--text-muted)]'}>
+                    Sécurité : {pwEval.label}
+                  </span>
+                  {confirmPassword.length > 0 && password !== confirmPassword && (
+                    <span className="text-red-600 font-medium">Les mots de passe ne correspondent pas.</span>
+                  )}
+                </div>
+              </div>
             )}
-          </div>
+
+            <label className="flex items-start gap-2.5 text-xs text-[var(--text-muted)] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={termsAccepted}
+                onChange={(e) => setTermsAccepted(e.target.checked)}
+                className="mt-0.5 accent-[#DC2626]"
+              />
+              <span>J’accepte la charte et les conditions Les Dominants.</span>
+            </label>
+
+            <button
+              type="submit"
+              disabled={busy}
+              className="w-full py-3 px-4 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-sm font-bold transition-colors shadow-lg"
+            >
+              {busy ? 'Création en cours...' : showOnboardingOnly ? 'FINALISER MON PROFIL' : 'CRÉER MON COMPTE'}
+            </button>
+
+            <div className="text-center pt-1">
+              <button
+                type="button"
+                onClick={() => setMode('login')}
+                className="text-xs text-[var(--accent-text)] font-semibold hover:underline"
+              >
+                Déjà un compte ? Se connecter
+              </button>
+            </div>
+          </form>
         )}
       </div>
     </div>
