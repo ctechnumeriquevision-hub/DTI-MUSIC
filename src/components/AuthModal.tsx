@@ -1,9 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   CheckCircle2,
+  ExternalLink,
   Eye,
   EyeOff,
   Headphones,
+  LogOut,
   Mic2,
   Users,
   Video,
@@ -24,6 +27,7 @@ import {
   ProfessionCode,
   UserPublic,
 } from '../types/dti';
+import firebaseConfig from '../../firebase-applet-config.json';
 
 interface AuthModalProps {
   onSignedIn?: (profile: UserPublic | null) => void;
@@ -37,10 +41,12 @@ export function AuthModal({ onSignedIn }: AuthModalProps) {
     setAuthModalOpen,
     signInWithPhone,
     signUpWithPhone,
+    signInWithGoogle,
     completeOnboarding,
+    signOutUser,
   } = useAuth();
 
-  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [mode, setMode] = useState<'login' | 'register'>('register');
 
   // Shared Country + Phone
   const [countryCode, setCountryCode] = useState('CI');
@@ -58,13 +64,14 @@ export function AuthModal({ onSignedIn }: AuthModalProps) {
   const [stageName, setStageName] = useState('');
   const [selectedCard, setSelectedCard] = useState<PrimaryRegistrationRole>('ARTIST');
   const [profession, setProfession] = useState<ProfessionCode>('ARTISTE');
-  const [genre, setGenre] = useState<string>(MUSIC_GENRES[2]);
-  const [birthYear, setBirthYear] = useState(1999);
-  const [parentalConsent, setParentalConsent] = useState(false);
+  const [genre] = useState<string>(MUSIC_GENRES[2]);
+  const [birthYear] = useState(1999);
+  const [parentalConsent] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(true);
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [needsConsoleEnable, setNeedsConsoleEnable] = useState(false);
   const [notice, setNotice] = useState('');
 
   const selectedCountry = useMemo(() => getCountryByCode(countryCode), [countryCode]);
@@ -76,20 +83,49 @@ export function AuthModal({ onSignedIn }: AuthModalProps) {
 
   const currentYear = new Date().getFullYear();
   const isMinor = currentYear - birthYear < 18;
+  const providersConsoleUrl = `https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/providers`;
 
   const formatAuthErrorMessage = (err: unknown): string => {
     const raw = err instanceof Error ? err.message : String(err || '');
     const lower = raw.toLowerCase();
 
+    if (lower.includes('operation-not-allowed')) {
+      setNeedsConsoleEnable(true);
+      return 'Le fournisseur « Adresse e-mail/Mot de passe » est encore désactivé dans votre Firebase Console. Activez-le en 10 secondes via le lien ci-dessous pour autoriser la création de compte par numéro et mot de passe, ou connectez-vous immédiatement avec Google.';
+    }
+    setNeedsConsoleEnable(false);
+
     if (lower.includes('invalid-credential') || lower.includes('wrong-password') || lower.includes('user-not-found')) {
-      return 'Numéro ou mot de passe incorrect. Vérifiez vos identifiants.';
+      return 'Numéro ou mot de passe incorrect. Vérifiez l’indicatif pays et vos identifiants.';
     }
     if (lower.includes('email-already-in-use')) {
       return 'Ce numéro de téléphone est déjà enregistré chez Les Dominants. Passez à l’onglet « SE CONNECTER ».';
     }
+    if (lower.includes('weak-password')) {
+      return 'Le mot de passe doit contenir au moins 6 caractères.';
+    }
+    if (lower.includes('popup-closed-by-user')) {
+      return 'La fenêtre Google a été fermée avant la fin de la connexion.';
+    }
     if (lower.includes('too-many-requests')) {
       return 'Trop de tentatives rapprochées. Patientez quelques instants avant de réessayer.';
     }
+    if (lower.includes('network-request-failed') || lower.includes('failed to fetch')) {
+      return 'Erreur réseau lors de la connexion à Firebase. Vérifiez votre connexion Internet.';
+    }
+
+    try {
+      const parsed = JSON.parse(raw) as { error?: string; path?: string };
+      if (parsed?.error) {
+        if (parsed.error.toLowerCase().includes('permission-denied') || parsed.error.toLowerCase().includes('insufficient permissions')) {
+          return 'Enregistrement refusé par les règles de sécurité Firestore. Vérifiez que tous les champs obligatoires sont valides.';
+        }
+        return `Erreur Firestore (${parsed.path || 'profil'}) : ${parsed.error}`;
+      }
+    } catch {
+      // plain string
+    }
+
     return raw || 'Une erreur est survenue.';
   };
 
@@ -98,10 +134,30 @@ export function AuthModal({ onSignedIn }: AuthModalProps) {
     setProfession(defaultProf);
   };
 
+  const handleGoogleLogin = async () => {
+    setError('');
+    setNotice('');
+    setNeedsConsoleEnable(false);
+    setBusy(true);
+    try {
+      const loaded = await signInWithGoogle();
+      if (loaded) {
+        onSignedIn?.(loaded);
+      } else {
+        setNotice('Compte Google connecté ! Complétez votre vrai nom, nom d’artiste et numéro ci-dessous.');
+      }
+    } catch (err: unknown) {
+      setError(formatAuthErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleSubmitLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setNotice('');
+    setNeedsConsoleEnable(false);
     setBusy(true);
     try {
       const e164 = normalizePhoneE164(selectedCountry.dialCode, phoneLocal);
@@ -123,6 +179,7 @@ export function AuthModal({ onSignedIn }: AuthModalProps) {
     e.preventDefault();
     setError('');
     setNotice('');
+    setNeedsConsoleEnable(false);
 
     if (!fullName.trim() || fullName.trim().length < 2) {
       setError('Veuillez saisir votre vrai nom complet.');
@@ -141,7 +198,7 @@ export function AuthModal({ onSignedIn }: AuthModalProps) {
 
     if (!showOnboardingOnly) {
       if (!pwEval.valid) {
-        setError('Le mot de passe doit contenir au moins 8 caractères avec des lettres et des chiffres.');
+        setError('Le mot de passe doit contenir au moins 6 caractères.');
         return;
       }
       if (password !== confirmPassword) {
@@ -228,7 +285,7 @@ export function AuthModal({ onSignedIn }: AuthModalProps) {
             </p>
             <h2 className="text-lg sm:text-xl font-bold text-[var(--text-primary)] mt-0.5">
               {showOnboardingOnly
-                ? 'Finaliser votre profil'
+                ? 'Finaliser votre profil Les Dominants'
                 : mode === 'login'
                   ? 'Connexion par Numéro et Mot de passe'
                   : 'Création de Compte (Vrai nom, Nom d’artiste, Numéro)'}
@@ -237,7 +294,16 @@ export function AuthModal({ onSignedIn }: AuthModalProps) {
               Accès direct à votre espace dashboard · DTI MUSIC
             </p>
           </div>
-          {!showOnboardingOnly && (
+          {showOnboardingOnly ? (
+            <button
+              type="button"
+              onClick={() => signOutUser()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)] shrink-0"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              Changer de compte
+            </button>
+          ) : (
             <button
               type="button"
               onClick={() => setAuthModalOpen(false)}
@@ -250,10 +316,31 @@ export function AuthModal({ onSignedIn }: AuthModalProps) {
         </div>
 
         {error && (
-          <div className="p-3.5 rounded-xl bg-red-600/10 border border-red-600/30 text-xs text-red-700 dark:text-red-300">
-            {error}
+          <div className="p-3.5 rounded-xl bg-red-600/10 border border-red-600/30 text-xs text-red-700 dark:text-red-300 space-y-2.5">
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <p className="leading-relaxed">{error}</p>
+            </div>
+            {needsConsoleEnable && (
+              <div className="pl-6 space-y-2">
+                <ol className="list-decimal list-inside space-y-1 text-[11px] opacity-90">
+                  <li>Ouvrez la page Fournisseurs de connexion Firebase Console ci-dessous.</li>
+                  <li>Cliquez sur <strong>Adresse e-mail/Mot de passe</strong>, activez le premier interrupteur, puis cliquez sur <strong>Enregistrer</strong>.</li>
+                </ol>
+                <a
+                  href={providersConsoleUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600 text-white text-[11px] font-semibold hover:bg-red-700 transition-colors"
+                >
+                  Ouvrir Firebase Console (Sign-in method)
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              </div>
+            )}
           </div>
         )}
+
         {notice && (
           <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 shrink-0" />
@@ -269,21 +356,7 @@ export function AuthModal({ onSignedIn }: AuthModalProps) {
               onClick={() => {
                 setError('');
                 setNotice('');
-                setMode('login');
-              }}
-              className={`flex-1 py-2 text-xs font-semibold rounded-lg transition-colors ${
-                mode === 'login'
-                  ? 'bg-[var(--accent)] text-white'
-                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              SE CONNECTER
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setError('');
-                setNotice('');
+                setNeedsConsoleEnable(false);
                 setMode('register');
               }}
               className={`flex-1 py-2 text-xs font-semibold rounded-lg transition-colors ${
@@ -293,6 +366,22 @@ export function AuthModal({ onSignedIn }: AuthModalProps) {
               }`}
             >
               CRÉER UN COMPTE
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setError('');
+                setNotice('');
+                setNeedsConsoleEnable(false);
+                setMode('login');
+              }}
+              className={`flex-1 py-2 text-xs font-semibold rounded-lg transition-colors ${
+                mode === 'login'
+                  ? 'bg-[var(--accent)] text-white'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              SE CONNECTER
             </button>
           </div>
         )}
@@ -363,7 +452,25 @@ export function AuthModal({ onSignedIn }: AuthModalProps) {
               {busy ? 'Connexion en cours...' : 'SE CONNECTER (OUVRIR LE DASHBOARD)'}
             </button>
 
-            <div className="text-center pt-2">
+            <div className="relative py-1">
+              <div className="absolute inset-0 flex items-center">
+                <div className="w-full border-t border-[var(--border-subtle)]" />
+              </div>
+              <div className="relative flex justify-center text-[11px] uppercase">
+                <span className="bg-[var(--bg-surface)] px-2 text-[var(--text-muted)]">ou connexion rapide</span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleGoogleLogin}
+              className="w-full py-2.5 px-4 rounded-xl bg-[var(--bg-canvas)] hover:bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-xs font-semibold text-[var(--text-primary)] transition-colors"
+            >
+              Continuer avec Google
+            </button>
+
+            <div className="text-center pt-1">
               <button
                 type="button"
                 onClick={() => setMode('register')}
@@ -497,7 +604,7 @@ export function AuthModal({ onSignedIn }: AuthModalProps) {
                         required
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
-                        placeholder="8+ caractères"
+                        placeholder="6+ caractères"
                         className={`${inputClass} pr-10`}
                       />
                       <button
@@ -559,15 +666,37 @@ export function AuthModal({ onSignedIn }: AuthModalProps) {
               {busy ? 'Création en cours...' : showOnboardingOnly ? 'FINALISER MON PROFIL' : 'CRÉER MON COMPTE'}
             </button>
 
-            <div className="text-center pt-1">
-              <button
-                type="button"
-                onClick={() => setMode('login')}
-                className="text-xs text-[var(--accent-text)] font-semibold hover:underline"
-              >
-                Déjà un compte ? Se connecter
-              </button>
-            </div>
+            {!showOnboardingOnly && (
+              <>
+                <div className="relative py-1">
+                  <div className="absolute inset-0 flex items-center">
+                    <div className="w-full border-t border-[var(--border-subtle)]" />
+                  </div>
+                  <div className="relative flex justify-center text-[11px] uppercase">
+                    <span className="bg-[var(--bg-surface)] px-2 text-[var(--text-muted)]">ou inscription rapide</span>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleGoogleLogin}
+                  className="w-full py-2.5 px-4 rounded-xl bg-[var(--bg-canvas)] hover:bg-[var(--bg-subtle)] border border-[var(--border-subtle)] text-xs font-semibold text-[var(--text-primary)] transition-colors"
+                >
+                  Continuer avec Google
+                </button>
+
+                <div className="text-center pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setMode('login')}
+                    className="text-xs text-[var(--accent-text)] font-semibold hover:underline"
+                  >
+                    Déjà un compte ? Se connecter
+                  </button>
+                </div>
+              </>
+            )}
           </form>
         )}
       </div>

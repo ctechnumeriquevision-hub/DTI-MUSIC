@@ -87,17 +87,17 @@ export function evaluatePasswordStrength(pw: string): {
   score: number;
 } {
   let score = 0;
+  if (pw.length >= 6) score += 1;
   if (pw.length >= 8) score += 1;
   if (/[A-Za-z]/.test(pw) && /\d/.test(pw)) score += 1;
-  if (/[A-Z]/.test(pw) && /[a-z]/.test(pw)) score += 1;
   if (/[^A-Za-z0-9]/.test(pw) || pw.length >= 12) score += 1;
 
-  const valid = pw.length >= 8 && /[A-Za-z]/.test(pw) && /\d/.test(pw);
+  const valid = pw.length >= 6;
   const label =
     pw.length === 0
-      ? 'Saisissez au moins 8 caractères (lettres + chiffres)'
+      ? 'Minimum 6 caractères'
       : !valid
-        ? 'Minimum 8 caractères incluant lettres et chiffres'
+        ? 'Minimum 6 caractères requis'
         : score >= 4
           ? 'Très sécurisé'
           : score === 3

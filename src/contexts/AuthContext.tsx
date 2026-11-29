@@ -2,9 +2,11 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import {
   createUserWithEmailAndPassword,
   deleteUser,
+  GoogleAuthProvider,
   onAuthStateChanged,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
+  signInWithPopup,
   signOut,
   updateProfile,
   User,
@@ -39,6 +41,7 @@ interface AuthContextValue {
   lastSignedInProfile: UserPublic | null;
   signInWithPhone: (e164Phone: string, password: string) => Promise<UserPublic | null>;
   signUpWithPhone: (e164Phone: string, password: string, onboarding: OnboardingInput) => Promise<void>;
+  signInWithGoogle: () => Promise<UserPublic | null>;
   resetPassword: (email: string) => Promise<void>;
   resendVerification: () => Promise<void>;
   completeOnboarding: (onboarding: OnboardingInput) => Promise<UserPublic | null>;
@@ -183,6 +186,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
+  const signInWithGoogle = useCallback(async () => {
+    suppressAuthListenerRef.current = true;
+    try {
+      const provider = new GoogleAuthProvider();
+      const cred = await signInWithPopup(auth, provider);
+      setFirebaseUser(cred.user);
+      const loaded = await loadUserRecords(cred.user);
+      if (loaded) {
+        setAuthModalOpen(false);
+      }
+      return loaded;
+    } finally {
+      suppressAuthListenerRef.current = false;
+    }
+  }, [loadUserRecords]);
+
   const resetPassword = useCallback(async (email: string) => {
     await sendPasswordResetEmail(auth, email);
   }, []);
@@ -227,6 +246,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         lastSignedInProfile,
         signInWithPhone,
         signUpWithPhone,
+        signInWithGoogle,
         resetPassword,
         resendVerification,
         completeOnboarding,
