@@ -271,7 +271,7 @@ export function CommunityPage({ posts, tracks, onSelectArtist, onRefresh }: Comm
   };
 
   return (
-    <div className="max-w-4xl mx-auto space-y-8 pb-28">
+    <div className="max-w-4xl mx-auto space-y-8 pb-4 min-w-0">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold text-[var(--text-primary)]">DTI Community</h1>

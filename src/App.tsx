@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { collection, doc, getDoc, getDocs, orderBy, query, where } from 'firebase/firestore';
 import {
   Compass,
@@ -50,6 +50,7 @@ function DtiMusicShell() {
   const { firebaseUser, profile, isAdmin, setAuthModalOpen, signOutUser } = useAuth();
   const { mode, resolvedTheme, setMode } = useTheme();
 
+  const mainScrollRef = useRef<HTMLElement | null>(null);
   const [view, setView] = useState<PageView>('discovery');
   const [selectedArtistId, setSelectedArtistId] = useState<string>('');
   const [selectedTrack, setSelectedTrack] = useState<Track | null>(null);
@@ -161,10 +162,13 @@ function DtiMusicShell() {
     void fetchPlatformData();
   }, [fetchPlatformData]);
 
+  useEffect(() => {
+    mainScrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
+  }, [view, selectedArtistId]);
+
   const openArtistProfile = (uid: string) => {
     setSelectedArtistId(uid);
     setView('artist');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const navItems: Array<{ id: PageView; label: string }> = [
@@ -182,17 +186,17 @@ function DtiMusicShell() {
   ];
 
   return (
-    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex flex-col transition-colors duration-200">
+    <div className="fixed inset-0 h-[100dvh] w-full overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)] flex flex-col transition-colors duration-200">
       {/* Top Bar Contract: 3 clean zones separated by gap-8 */}
-      <header className="sticky top-0 z-30 bg-[var(--bg-header)] backdrop-blur-md border-b border-[var(--border-subtle)]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
+      <header className="shrink-0 z-30 bg-[var(--bg-header)] backdrop-blur-md border-b border-[var(--border-subtle)] pt-[env(safe-area-inset-top)]">
+        <div className="max-w-7xl mx-auto pl-[max(0.875rem,env(safe-area-inset-left))] pr-[max(0.875rem,env(safe-area-inset-right))] sm:px-6 h-13 sm:h-16 flex items-center justify-between gap-4 sm:gap-8">
           {/* Zone 1: Single-element Wordmark */}
           <button
             type="button"
             onClick={() => setView('discovery')}
-            className="text-lg font-display font-bold tracking-tight text-[var(--text-primary)] whitespace-nowrap shrink-0 flex items-center gap-2"
+            className="text-base sm:text-lg font-display font-bold tracking-tight text-[var(--text-primary)] whitespace-nowrap shrink-0 flex items-center gap-2 min-h-[40px]"
           >
-            <span className="w-2.5 h-2.5 rounded-full bg-[var(--accent)] inline-block" />
+            <span className="w-2.5 h-2.5 rounded-full bg-[var(--accent)] inline-block shrink-0" />
             DTI MUSIC
           </button>
 
@@ -231,16 +235,16 @@ function DtiMusicShell() {
           </nav>
 
           {/* Zone 3: Primary Action / Account */}
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             {firebaseUser ? (
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5 sm:gap-2">
                 <button
                   type="button"
                   onClick={() => openArtistProfile(firebaseUser.uid)}
-                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle-hover)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-primary)] whitespace-nowrap shrink-0 transition-colors"
+                  className="inline-flex items-center gap-2 px-3 sm:px-3.5 min-h-[40px] sm:min-h-[36px] rounded-xl bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle-hover)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-primary)] whitespace-nowrap shrink-0 transition-colors"
                 >
-                  <UserIcon className="w-3.5 h-3.5 text-[var(--accent-text)]" />
-                  <span className="max-w-[110px] truncate">
+                  <UserIcon className="w-3.5 h-3.5 text-[var(--accent-text)] shrink-0" />
+                  <span className="max-w-[96px] sm:max-w-[120px] truncate">
                     {profile?.stageName || profile?.displayName || 'Mon profil'}
                   </span>
                 </button>
@@ -248,7 +252,7 @@ function DtiMusicShell() {
                   type="button"
                   onClick={() => signOutUser()}
                   aria-label="Se déconnecter"
-                  className="p-2 rounded-xl text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors"
+                  className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors"
                 >
                   <LogOut className="w-4 h-4" />
                 </button>
@@ -257,7 +261,7 @@ function DtiMusicShell() {
               <button
                 type="button"
                 onClick={() => setAuthModalOpen(true)}
-                className="px-4 py-2 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
+                className="px-4 min-h-[40px] sm:min-h-[36px] rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
               >
                 Connexion
               </button>
@@ -266,20 +270,26 @@ function DtiMusicShell() {
         </div>
       </header>
 
-      {/* Main Content */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 pt-4">
-        {/* Adaptive Day / Night / Auto Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-5 mb-2 border-b border-[var(--border-faint)]">
-          <p className="text-xs text-[var(--text-muted)] flex items-center gap-2">
-            <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent)] inline-block" />
-            <span>
-              Ambiance active :{' '}
-              <strong className="text-[var(--text-primary)] font-medium">
-                {resolvedTheme === 'light' ? 'Journée' : 'Nuit'}
-              </strong>
-              {mode === 'auto' && ' (adaptatif selon votre appareil et l’heure)'}
-            </span>
-          </p>
+      {/* Sole Internal Scroll Viewport */}
+      <main
+        ref={mainScrollRef}
+        className="flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden app-scroll-region"
+      >
+        <div className="max-w-7xl w-full mx-auto pl-[max(0.875rem,env(safe-area-inset-left))] pr-[max(0.875rem,env(safe-area-inset-right))] sm:px-6 pt-3 sm:pt-4 pb-6">
+          {/* Adaptive Day / Night / Auto Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5 pb-4 mb-3 border-b border-[var(--border-faint)]">
+            <p className="text-xs text-[var(--text-muted)] flex items-center gap-2">
+              <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent)] inline-block shrink-0" />
+              <span>
+                <span className="hidden sm:inline">Ambiance active : </span>
+                <strong className="text-[var(--text-primary)] font-medium">
+                  {resolvedTheme === 'light' ? 'Journée' : 'Nuit'}
+                </strong>
+                {mode === 'auto' && (
+                  <span className="hidden sm:inline"> (adaptatif selon votre appareil et l’heure)</span>
+                )}
+              </span>
+            </p>
 
           <div
             role="group"
@@ -379,59 +389,67 @@ function DtiMusicShell() {
             onRefresh={fetchPlatformData}
           />
         )}
+          {/* Quiet Institutional Footer */}
+          <footer className="border-t border-[var(--border-faint)] pt-6 mt-10 pb-2">
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[var(--text-muted)] text-center sm:text-left">
+              <p>Dominant Technologie Innovation (DTI) — DTI MUSIC · Discover. Connect. Create. Rise.</p>
+              <div className="flex items-center gap-4">
+                <button type="button" onClick={() => setView('ecosystem')} className="hover:text-[var(--text-primary)] py-1">
+                  DTI Production
+                </button>
+                <button type="button" onClick={() => setView('ecosystem')} className="hover:text-[var(--text-primary)] py-1">
+                  DTI Media
+                </button>
+                <button type="button" onClick={() => setView('ecosystem')} className="hover:text-[var(--text-primary)] py-1">
+                  DTI Events
+                </button>
+              </div>
+            </div>
+          </footer>
+        </div>
       </main>
 
-      {/* Quiet Institutional Footer */}
-      <footer className="border-t border-[var(--border-faint)] py-8 px-4 sm:px-6 mb-20 md:mb-16">
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[var(--text-muted)]">
-          <p>Dominant Technologie Innovation (DTI) — DTI MUSIC · Discover. Connect. Create. Rise.</p>
-          <div className="flex items-center gap-4">
-            <button type="button" onClick={() => setView('ecosystem')} className="hover:text-[var(--text-primary)]">
-              DTI Production
-            </button>
-            <button type="button" onClick={() => setView('ecosystem')} className="hover:text-[var(--text-primary)]">
-              DTI Media
-            </button>
-            <button type="button" onClick={() => setView('ecosystem')} className="hover:text-[var(--text-primary)]">
-              DTI Events
-            </button>
+      {/* Fixed Bottom App Dock (Player + Mobile Tab Bar) */}
+      <div className="shrink-0 z-30 flex flex-col">
+        <AudioPlayerBar />
+
+        <nav
+          aria-label="Navigation principale mobile"
+          className="md:hidden bg-[var(--bg-player)] backdrop-blur-md border-t border-[var(--border-subtle)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]"
+        >
+          <div className="h-14 grid grid-cols-5 items-center">
+            {[
+              { id: 'discovery', label: 'Découverte', icon: Compass },
+              { id: 'community', label: 'Social', icon: Users },
+              { id: 'campaigns', label: 'Packs', icon: Megaphone },
+              { id: 'ecosystem', label: 'DTI', icon: Globe2 },
+              {
+                id: isAdmin && view !== 'wallet' ? 'admin' : 'wallet',
+                label: isAdmin && view !== 'wallet' ? 'Admin' : 'Wallet',
+                icon: isAdmin && view !== 'wallet' ? Shield : Wallet,
+              },
+            ].map((tab) => {
+              const Icon = tab.icon;
+              const active = view === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setView(tab.id as PageView)}
+                  className={`flex flex-col items-center justify-center h-full min-h-[44px] text-[10px] font-medium transition-colors ${
+                    active ? 'text-[var(--accent-text)]' : 'text-[var(--text-muted)]'
+                  }`}
+                >
+                  <Icon className="w-4 h-4 mb-0.5" />
+                  <span className="truncate max-w-full px-1">{tab.label}</span>
+                </button>
+              );
+            })}
           </div>
-        </div>
-      </footer>
+        </nav>
+      </div>
 
-      {/* Mobile Bottom Tab Navigation */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-30 h-14 bg-[var(--bg-player)] backdrop-blur-md border-t border-[var(--border-subtle)] grid grid-cols-5 items-center">
-        {[
-          { id: 'discovery', label: 'Découverte', icon: Compass },
-          { id: 'community', label: 'Social', icon: Users },
-          { id: 'campaigns', label: 'Packs', icon: Megaphone },
-          { id: 'ecosystem', label: 'DTI', icon: Globe2 },
-          {
-            id: isAdmin && view !== 'wallet' ? 'admin' : 'wallet',
-            label: isAdmin && view !== 'wallet' ? 'Admin' : 'Wallet',
-            icon: isAdmin && view !== 'wallet' ? Shield : Wallet,
-          },
-        ].map((tab) => {
-          const Icon = tab.icon;
-          const active = view === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setView(tab.id as PageView)}
-              className={`flex flex-col items-center justify-center h-full text-[10px] font-medium transition-colors ${
-                active ? 'text-[var(--accent-text)]' : 'text-[var(--text-muted)]'
-              }`}
-            >
-              <Icon className="w-4 h-4 mb-0.5" />
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
-      </nav>
-
-      {/* Persistent Audio Player & Modals */}
-      <AudioPlayerBar />
+      {/* Modals */}
       <AuthModal />
       <PublishTrackModal
         open={publishOpen}

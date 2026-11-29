@@ -113,14 +113,19 @@ export function PublishTrackModal({ open, onClose, onPublished }: PublishTrackMo
     'w-full px-3 py-2.5 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] focus:outline-none focus:border-[#DC2626]';
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-      <div className="w-full max-w-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl p-6 my-8 space-y-5">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <Music className="w-5 h-5 text-[var(--accent-text)]" />
-            <h2 className="text-lg font-bold text-[var(--text-primary)]">Publier un morceau dans DTI MUSIC</h2>
+    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+      <div className="w-full max-w-2xl max-h-[90dvh] overflow-y-auto overscroll-y-contain app-scroll-region bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl p-4 sm:p-6 space-y-5">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Music className="w-5 h-5 text-[var(--accent-text)] shrink-0" />
+            <h2 className="text-base sm:text-lg font-bold text-[var(--text-primary)] truncate">Publier un morceau dans DTI MUSIC</h2>
           </div>
-          <button type="button" onClick={onClose} className="p-2 text-[var(--text-muted)] hover:text-[var(--text-primary)] rounded-lg">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Fermer"
+            className="min-w-[40px] min-h-[40px] flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] rounded-lg shrink-0"
+          >
             <X className="w-5 h-5" />
           </button>
         </div>

@@ -3,6 +3,7 @@ import { doc, getDoc, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { Edit3, ExternalLink, Link2, MapPin, Music, Play, Upload, Users, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { usePlayer } from '../contexts/PlayerContext';
+import { resolveAssetUrl, STUDIO_ASSETS } from '../lib/assets';
 import { clampStr, db, formatDateFr } from '../lib/firebase';
 import { Campaign, ExternalMedia, GENERATED_COVERS, Post, Track, UserPublic } from '../types/dti';
 
@@ -127,12 +128,12 @@ export function ArtistProfilePage({
   }
 
   return (
-    <div className="space-y-8 pb-28">
+    <div className="space-y-8 pb-4 min-w-0">
       {/* Banner & Identity */}
       <section className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] overflow-hidden">
         <div className="h-44 sm:h-56 relative bg-[var(--bg-elevated)]">
           <img
-            src={artist.bannerURL || '/src/assets/images/dti_event_showcase_1795960017501.jpg'}
+            src={resolveAssetUrl(artist.bannerURL, STUDIO_ASSETS.eventShowcase)}
             alt="Bannière artiste"
             referrerPolicy="no-referrer"
             className="w-full h-full object-cover opacity-80"
@@ -279,7 +280,7 @@ export function ArtistProfilePage({
             artistTracks.map((tr) => (
               <div key={tr.id} className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center gap-4">
                 <img
-                  src={tr.coverUrl || GENERATED_COVERS[0]}
+                  src={resolveAssetUrl(tr.coverUrl, GENERATED_COVERS[0])}
                   alt={tr.title}
                   className="w-16 h-16 rounded-xl object-cover shrink-0"
                 />
@@ -373,14 +374,19 @@ export function ArtistProfilePage({
 
       {/* Edit Profile Modal */}
       {editOpen && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <form
             onSubmit={handleSaveProfile}
-            className="w-full max-w-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl p-6 space-y-4"
+            className="w-full max-w-lg max-h-[90dvh] overflow-y-auto overscroll-y-contain app-scroll-region bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl p-4 sm:p-6 space-y-4"
           >
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-3">
               <h2 className="text-lg font-bold text-[var(--text-primary)]">Modifier mon profil DTI</h2>
-              <button type="button" onClick={() => setEditOpen(false)} className="p-2 text-[var(--text-muted)] hover:text-[var(--text-primary)]">
+              <button
+                type="button"
+                onClick={() => setEditOpen(false)}
+                aria-label="Fermer"
+                className="min-w-[40px] min-h-[40px] flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] rounded-lg shrink-0"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>

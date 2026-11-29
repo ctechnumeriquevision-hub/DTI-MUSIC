@@ -11,6 +11,7 @@ import {
 } from 'firebase/firestore';
 import { Award, Calendar, CheckCircle2, FileText, MapPin, Mic2, Newspaper, Trophy } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { resolveAssetUrl, STUDIO_ASSETS } from '../lib/assets';
 import { clampStr, db, formatDateFr } from '../lib/firebase';
 import {
   APPLICATION_CATEGORIES,
@@ -207,7 +208,7 @@ export function EcosystemPage({
   };
 
   return (
-    <div className="space-y-8 pb-28">
+    <div className="space-y-8 pb-4 min-w-0">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold text-[var(--text-primary)]">Écosystème Dominant Technologie Innovation</h1>
@@ -216,7 +217,7 @@ export function EcosystemPage({
           </p>
         </div>
 
-        <div className="flex items-center gap-1 p-1 bg-[var(--bg-surface)] rounded-xl border border-[var(--border-subtle)] overflow-x-auto">
+        <div className="flex items-center gap-1 p-1 bg-[var(--bg-surface)] rounded-xl border border-[var(--border-subtle)] overflow-x-auto max-w-full min-w-0">
           {[
             { id: 'challenges', label: 'Challenges', icon: Trophy },
             { id: 'production', label: 'DTI Production', icon: Mic2 },
@@ -512,7 +513,7 @@ export function EcosystemPage({
               </div>
               {selectedArticle.coverUrl && (
                 <img
-                  src={selectedArticle.coverUrl}
+                  src={resolveAssetUrl(selectedArticle.coverUrl, STUDIO_ASSETS.mediaEditorial)}
                   alt={selectedArticle.title}
                   referrerPolicy="no-referrer"
                   className="w-full max-h-96 object-cover rounded-xl border border-[var(--border-subtle)]"
@@ -537,7 +538,7 @@ export function EcosystemPage({
                 >
                   {art.coverUrl && (
                     <img
-                      src={art.coverUrl}
+                      src={resolveAssetUrl(art.coverUrl, STUDIO_ASSETS.mediaEditorial)}
                       alt={art.title}
                       referrerPolicy="no-referrer"
                       className="w-full h-44 object-cover"
@@ -572,7 +573,7 @@ export function EcosystemPage({
               >
                 {ev.coverUrl && (
                   <img
-                    src={ev.coverUrl}
+                    src={resolveAssetUrl(ev.coverUrl, STUDIO_ASSETS.eventShowcase)}
                     alt={ev.title}
                     referrerPolicy="no-referrer"
                     className="w-full h-48 object-cover"

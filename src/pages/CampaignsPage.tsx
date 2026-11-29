@@ -80,7 +80,7 @@ export function CampaignsPage({ packages, myCampaigns, myTracks, onRefresh }: Ca
   };
 
   return (
-    <div className="space-y-10 pb-28">
+    <div className="space-y-10 pb-4 min-w-0">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold text-[var(--text-primary)]">Boutique de Campagnes & Packs DTI</h1>
@@ -199,14 +199,19 @@ export function CampaignsPage({ packages, myCampaigns, myTracks, onRefresh }: Ca
 
       {/* Campaign Creation Modal */}
       {selectedPkg && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-xs text-[var(--accent-text)]">{selectedPkg.name} · {formatFcfa(selectedPkg.priceFcfa)}</p>
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          <div className="w-full max-w-lg max-h-[90dvh] overflow-y-auto overscroll-y-contain app-scroll-region bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl p-4 sm:p-6 space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs text-[var(--accent-text)] truncate">{selectedPkg.name} · {formatFcfa(selectedPkg.priceFcfa)}</p>
                 <h3 className="text-lg font-bold text-[var(--text-primary)]">Configurer la campagne</h3>
               </div>
-              <button type="button" onClick={() => setSelectedPkg(null)} className="p-2 text-[var(--text-muted)] hover:text-[var(--text-primary)]">
+              <button
+                type="button"
+                onClick={() => setSelectedPkg(null)}
+                aria-label="Fermer"
+                className="min-w-[40px] min-h-[40px] flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] rounded-lg shrink-0"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>

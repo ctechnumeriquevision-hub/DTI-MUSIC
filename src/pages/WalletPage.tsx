@@ -261,7 +261,7 @@ export function WalletPage({ adminSettings }: WalletPageProps) {
   };
 
   return (
-    <div className="space-y-10 pb-28">
+    <div className="space-y-10 pb-4 min-w-0">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold text-[var(--text-primary)]">Mon Portefeuille DTI</h1>

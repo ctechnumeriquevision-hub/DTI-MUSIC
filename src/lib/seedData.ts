@@ -1,5 +1,6 @@
 import { User } from 'firebase/auth';
 import { doc, getDoc, serverTimestamp, setDoc, writeBatch } from 'firebase/firestore';
+import { STUDIO_ASSETS } from './assets';
 import { clampStr, db, handleFirestoreError, OperationType } from './firebase';
 import { AccountType, GENERATED_COVERS } from '../types/dti';
 
@@ -408,7 +409,7 @@ export async function seedDtiPlatformData(adminUid: string, adminName: string): 
         location: 'Abidjan, Plateau — Espace DTI',
         eventDate: '2026-12-18',
         organizer: 'DTI Events',
-        coverUrl: '/src/assets/images/dti_event_showcase_1795960017501.jpg',
+        coverUrl: STUDIO_ASSETS.eventShowcase,
         status: 'OPEN',
         participantsCount: 0,
       },

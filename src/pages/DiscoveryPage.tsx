@@ -3,6 +3,7 @@ import { addDoc, collection, doc, serverTimestamp, updateDoc } from 'firebase/fi
 import { ExternalLink, Headphones, Link2, ListMusic, Pause, Play, Plus, Search, Upload, Users, Video, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { usePlayer } from '../contexts/PlayerContext';
+import { resolveAssetUrl, STUDIO_ASSETS } from '../lib/assets';
 import { clampStr, db, formatDateFr } from '../lib/firebase';
 import {
   Campaign,
@@ -121,7 +122,7 @@ export function DiscoveryPage({
   };
 
   return (
-    <div className="space-y-12 pb-28">
+    <div className="space-y-10 sm:space-y-12 pb-4 min-w-0">
       {/* Hero Banner */}
       <section className="relative rounded-2xl overflow-hidden border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
         <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
@@ -160,7 +161,7 @@ export function DiscoveryPage({
 
           <div className="lg:col-span-5 relative min-h-[240px] lg:min-h-full">
             <img
-              src="/src/assets/images/dti_hero_studio_1795960016578.jpg"
+              src={STUDIO_ASSETS.heroStudio}
               alt="Studio d’enregistrement DTI MUSIC"
               referrerPolicy="no-referrer"
               className="w-full h-full object-cover"
@@ -186,7 +187,7 @@ export function DiscoveryPage({
                 className="text-left p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--accent-border)] hover:border-[var(--accent)] transition-colors flex items-start gap-4"
               >
                 <img
-                  src={camp.coverUrl || GENERATED_COVERS[0]}
+                  src={resolveAssetUrl(camp.coverUrl, GENERATED_COVERS[0])}
                   alt={camp.trackTitle}
                   referrerPolicy="no-referrer"
                   className="w-16 h-16 rounded-xl object-cover shrink-0 border border-[var(--border-subtle)]"
@@ -226,7 +227,7 @@ export function DiscoveryPage({
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-2">
+        <div className="flex items-center gap-1.5 overflow-x-auto max-w-full pb-2">
           {['Tous', ...MUSIC_GENRES].map((genre) => {
             const active = selectedGenre === genre;
             return (
@@ -278,7 +279,7 @@ export function DiscoveryPage({
                 >
                   <div className="relative aspect-square bg-[var(--bg-elevated)]">
                     <img
-                      src={track.coverUrl || GENERATED_COVERS[0]}
+                      src={resolveAssetUrl(track.coverUrl, GENERATED_COVERS[0])}
                       alt={track.title}
                       referrerPolicy="no-referrer"
                       className="w-full h-full object-cover"
@@ -406,7 +407,7 @@ export function DiscoveryPage({
                 <div className="flex items-center gap-3.5 min-w-0">
                   <div className="w-14 h-14 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] overflow-hidden shrink-0 flex items-center justify-center">
                     {pl.coverUrl ? (
-                      <img src={pl.coverUrl} alt={pl.title} className="w-full h-full object-cover" />
+                      <img src={resolveAssetUrl(pl.coverUrl, GENERATED_COVERS[0])} alt={pl.title} className="w-full h-full object-cover" />
                     ) : (
                       <ListMusic className="w-5 h-5 text-[var(--accent-text)]" />
                     )}
@@ -573,17 +574,18 @@ export function DiscoveryPage({
 
       {/* Official YouTube Embed Modal */}
       {activeYoutubeEmbed && activeYoutubeEmbed.externalId && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-3xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl overflow-hidden">
-            <div className="flex items-center justify-between px-5 py-3.5 border-b border-[var(--border-subtle)]">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          <div className="w-full max-w-3xl max-h-[90dvh] overflow-y-auto bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl overflow-hidden">
+            <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3 border-b border-[var(--border-subtle)]">
               <div className="min-w-0">
-                <p className="text-[11px] text-[var(--accent-text)]">Contenu externe YouTube intégré officiellement</p>
+                <p className="text-[11px] text-[var(--accent-text)] truncate">Contenu externe YouTube intégré officiellement</p>
                 <h3 className="text-sm font-semibold text-[var(--text-primary)] truncate">{activeYoutubeEmbed.title}</h3>
               </div>
               <button
                 type="button"
                 onClick={() => setActiveYoutubeEmbed(null)}
-                className="p-2 text-[var(--text-muted)] hover:text-[var(--text-primary)] rounded-lg"
+                aria-label="Fermer"
+                className="min-w-[40px] min-h-[40px] flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] rounded-lg shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>

@@ -59,12 +59,31 @@
     color-scheme: dark;
   }
 
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
   body {
     font-family: var(--font-sans);
     background-color: var(--bg-canvas);
     color: var(--text-primary);
     letter-spacing: 0.005em;
     transition: background-color 180ms ease, color 180ms ease;
+  }
+
+  button,
+  a,
+  [role='button'],
+  select {
+    touch-action: manipulation;
   }
 
   h1, h2, h3, h4, .font-display {
@@ -74,6 +93,20 @@
 
   .font-mono, .tabular-nums {
     font-variant-numeric: tabular-nums;
+  }
+
+  .app-scroll-region {
+    scrollbar-gutter: stable;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-y: contain;
+  }
+}
+
+@media (max-width: 639px) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']),
+  select,
+  textarea {
+    font-size: 16px;
   }
 }
 

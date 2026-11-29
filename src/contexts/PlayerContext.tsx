@@ -29,6 +29,78 @@ interface PlayerContextValue {
 
 const PlayerContext = createContext<PlayerContextValue | null>(null);
 
+const clientWavCache = new Map<string, string>();
+
+function buildClientSynthWavUrl(slug: string): string {
+  const existing = clientWavCache.get(slug);
+  if (existing) return existing;
+
+  const sampleRate = 22050;
+  const durationSec = 14;
+  const numSamples = sampleRate * durationSec;
+  const dataSize = numSamples * 2;
+  const buffer = new ArrayBuffer(44 + dataSize);
+  const view = new DataView(buffer);
+  const writeStr = (offset: number, s: string) => {
+    for (let i = 0; i < s.length; i++) view.setUint8(offset + i, s.charCodeAt(i));
+  };
+
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + dataSize, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, 'data');
+  view.setUint32(40, dataSize, true);
+
+  const presets: Record<string, { bpm: number; root: number; scale: number[]; bassGain: number }> = {
+    'afro-horizon': { bpm: 106, root: 146.83, scale: [1, 1.189, 1.335, 1.498, 1.782], bassGain: 0.34 },
+    'abidjan-drill': { bpm: 138, root: 110.0, scale: [1, 1.122, 1.335, 1.498, 1.587], bassGain: 0.42 },
+    'velvet-soul': { bpm: 92, root: 164.81, scale: [1, 1.189, 1.498, 1.682, 1.888], bassGain: 0.28 },
+    'studio-freestyle': { bpm: 118, root: 130.81, scale: [1, 1.26, 1.498, 1.682, 1.999], bassGain: 0.36 },
+  };
+  const cfg = presets[slug] || presets['afro-horizon'];
+  const beatDur = 60 / cfg.bpm;
+
+  for (let i = 0; i < numSamples; i++) {
+    const t = i / sampleRate;
+    const beatPos = (t % beatDur) / beatDur;
+    const stepIndex = Math.floor(t / (beatDur / 2)) % 8;
+    const barIndex = Math.floor(t / (beatDur * 4)) % 4;
+    const kickEnv = Math.exp(-beatPos * 14);
+    const kickFreq = 46 + 90 * Math.exp(-beatPos * 28);
+    const kick = Math.sin(2 * Math.PI * kickFreq * t) * kickEnv * cfg.bassGain;
+    const bassRatio = barIndex === 0 ? 1 : barIndex === 1 ? 0.891 : barIndex === 2 ? 0.749 : 0.841;
+    const bass = Math.sin(2 * Math.PI * (cfg.root * 0.5 * bassRatio) * t) * 0.22 * (1 - 0.3 * beatPos);
+    const noteRatio = cfg.scale[(stepIndex + barIndex) % cfg.scale.length];
+    const stepPos = (t % (beatDur / 2)) / (beatDur / 2);
+    const pluckEnv = Math.exp(-stepPos * 5.5);
+    const melodyFreq = cfg.root * 2 * noteRatio;
+    const melody =
+      (Math.sin(2 * Math.PI * melodyFreq * t) * 0.7 +
+        Math.sin(2 * Math.PI * melodyFreq * 1.5 * t) * 0.2 +
+        Math.sin(2 * Math.PI * melodyFreq * 2 * t) * 0.1) *
+      pluckEnv *
+      0.24;
+    const hatPos = ((t + beatDur * 0.5) % beatDur) / beatDur;
+    const hatEnv = Math.exp(-hatPos * 35);
+    const noise = ((Math.sin(i * 12.9898) * 43758.5453) % 1) * hatEnv * 0.07;
+    const edgeFade = Math.min(1, t / 0.15, (durationSec - t) / 0.2);
+    const sample = Math.max(-0.95, Math.min(0.95, (kick + bass + melody + noise) * edgeFade));
+    view.setInt16(44 + i * 2, Math.round(sample * 32767), true);
+  }
+
+  const url = URL.createObjectURL(new Blob([buffer], { type: 'audio/wav' }));
+  clientWavCache.set(slug, url);
+  return url;
+}
+
 export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const { firebaseUser } = useAuth();
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -87,12 +159,29 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
     listenedSecondsRef.current = 0;
     setCurrentTrack(track);
-    audio.src = track.audioUrl;
-    audio.load();
-    audio
-      .play()
-      .then(() => setIsPlaying(true))
-      .catch(() => setIsPlaying(false));
+
+    const startPlayback = (src: string) => {
+      audio.src = src;
+      audio.load();
+      audio
+        .play()
+        .then(() => setIsPlaying(true))
+        .catch(() => {
+          if (track.audioUrl.startsWith('/api/audio/synth/')) {
+            const slug = track.audioUrl.replace('/api/audio/synth/', '').split('?')[0];
+            audio.src = buildClientSynthWavUrl(slug);
+            audio.load();
+            audio
+              .play()
+              .then(() => setIsPlaying(true))
+              .catch(() => setIsPlaying(false));
+          } else {
+            setIsPlaying(false);
+          }
+        });
+    };
+
+    startPlayback(track.audioUrl);
   }, []);
 
   const nextTrack = useCallback(() => {

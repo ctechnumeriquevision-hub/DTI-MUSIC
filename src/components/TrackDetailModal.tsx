@@ -3,6 +3,7 @@ import { addDoc, collection, doc, serverTimestamp, updateDoc } from 'firebase/fi
 import { ExternalLink, Flag, Heart, ListPlus, Pause, Play, Share2, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { usePlayer } from '../contexts/PlayerContext';
+import { resolveAssetUrl } from '../lib/assets';
 import { clampStr, db, formatDateFr } from '../lib/firebase';
 import { Playlist, Track } from '../types/dti';
 
@@ -100,25 +101,30 @@ export function TrackDetailModal({ track, playlists, onClose, onRefresh }: Track
   const ownPlaylists = playlists.filter((p) => p.ownerId === firebaseUser?.uid);
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-      <div className="w-full max-w-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl p-6 space-y-5">
-        <div className="flex items-start justify-between gap-4">
-          <div className="flex items-center gap-4 min-w-0">
+    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+      <div className="w-full max-w-2xl max-h-[90dvh] overflow-y-auto overscroll-y-contain app-scroll-region bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl p-4 sm:p-6 space-y-5">
+        <div className="flex items-start justify-between gap-3 sm:gap-4">
+          <div className="flex items-center gap-3 sm:gap-4 min-w-0">
             <img
-              src={track.coverUrl || '/src/assets/images/dti_cover_afro_1795960016340.jpg'}
+              src={resolveAssetUrl(track.coverUrl)}
               alt={track.title}
               referrerPolicy="no-referrer"
-              className="w-20 h-20 rounded-xl object-cover border border-[var(--border-subtle)] shrink-0"
+              className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl object-cover border border-[var(--border-subtle)] shrink-0"
             />
             <div className="min-w-0">
-              <p className="text-xs text-[var(--accent-text)]">
+              <p className="text-xs text-[var(--accent-text)] truncate">
                 {track.releaseType} · {track.genre} · {formatDateFr(track.createdAt)}
               </p>
-              <h2 className="text-xl font-bold text-[var(--text-primary)] truncate mt-0.5">{track.title}</h2>
+              <h2 className="text-lg sm:text-xl font-bold text-[var(--text-primary)] truncate mt-0.5">{track.title}</h2>
               <p className="text-sm text-[var(--text-muted)] truncate">{track.artistName}</p>
             </div>
           </div>
-          <button type="button" onClick={onClose} className="p-2 text-[var(--text-muted)] hover:text-[var(--text-primary)] rounded-lg">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Fermer"
+            className="min-w-[40px] min-h-[40px] flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] rounded-lg shrink-0"
+          >
             <X className="w-5 h-5" />
           </button>
         </div>

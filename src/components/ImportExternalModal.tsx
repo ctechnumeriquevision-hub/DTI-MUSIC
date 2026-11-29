@@ -25,6 +25,108 @@ interface ImportExternalModalProps {
   onImported?: () => void;
 }
 
+const ALLOWED_EXTERNAL_HOSTS = new Set([
+  'youtube.com',
+  'www.youtube.com',
+  'm.youtube.com',
+  'youtu.be',
+  'music.youtube.com',
+  'soundcloud.com',
+  'www.soundcloud.com',
+  'audiomack.com',
+  'www.audiomack.com',
+  'tiktok.com',
+  'www.tiktok.com',
+  'facebook.com',
+  'www.facebook.com',
+  'instagram.com',
+  'www.instagram.com',
+]);
+
+async function fallbackStaticImport(rawUrl: string): Promise<ImportPreview> {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new Error('Format d’URL invalide.');
+  }
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
+    throw new Error('Seules les URL HTTPS sécurisées sont autorisées.');
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (!ALLOWED_EXTERNAL_HOSTS.has(host)) {
+    throw new Error(
+      'Domaine non autorisé. Plateformes acceptées : YouTube, SoundCloud, Audiomack, TikTok, Facebook, Instagram.'
+    );
+  }
+
+  if (host.includes('youtube.com') || host === 'youtu.be') {
+    let videoId = '';
+    if (host === 'youtu.be') {
+      videoId = parsed.pathname.replace(/^\//, '').split('/')[0] || '';
+    } else if (parsed.pathname === '/watch') {
+      videoId = parsed.searchParams.get('v') || '';
+    } else {
+      const m = parsed.pathname.match(/^\/(?:shorts|embed|live)\/([a-zA-Z0-9_-]{11})/);
+      if (m) videoId = m[1];
+    }
+    if (!/^[a-zA-Z0-9_-]{11}$/.test(videoId)) {
+      throw new Error('Identifiant vidéo YouTube invalide.');
+    }
+    const canonical = `https://www.youtube.com/watch?v=${videoId}`;
+    const oembedResp = await fetch(
+      `https://www.youtube.com/oembed?url=${encodeURIComponent(canonical)}&format=json`
+    );
+    if (!oembedResp.ok) {
+      return {
+        platform: 'YOUTUBE',
+        externalId: videoId,
+        originalUrl: canonical,
+        title: `Vidéo YouTube (${videoId})`,
+        channelName: 'YouTube',
+        thumbnailUrl: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+        contentType: parsed.pathname.includes('/shorts/') ? 'Short' : 'Clip',
+        apiSource: 'youtube_static_fallback',
+      };
+    }
+    const data = (await oembedResp.json()) as { title?: string; author_name?: string; thumbnail_url?: string };
+    return {
+      platform: 'YOUTUBE',
+      externalId: videoId,
+      originalUrl: canonical,
+      title: data.title || 'Vidéo YouTube',
+      channelName: data.author_name || 'Chaîne YouTube',
+      thumbnailUrl: data.thumbnail_url || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+      contentType: parsed.pathname.includes('/shorts/') ? 'Short' : 'Clip',
+      apiSource: 'youtube_oembed_client',
+    };
+  }
+
+  const platform: ExternalPlatform = host.includes('soundcloud.com')
+    ? 'SOUNDCLOUD'
+    : host.includes('audiomack.com')
+      ? 'AUDIOMACK'
+      : host.includes('tiktok.com')
+        ? 'TIKTOK'
+        : host.includes('facebook.com')
+          ? 'FACEBOOK'
+          : 'INSTAGRAM';
+
+  const slugTitle = decodeURIComponent(parsed.pathname.split('/').filter(Boolean).pop() || platform)
+    .replace(/[-_]+/g, ' ')
+    .slice(0, 120);
+
+  return {
+    platform,
+    externalId: parsed.pathname.slice(0, 100),
+    originalUrl: parsed.toString(),
+    title: slugTitle || `Contenu externe ${platform}`,
+    channelName: parsed.hostname,
+    contentType: platform === 'AUDIOMACK' || platform === 'SOUNDCLOUD' ? 'Audio' : 'Clip',
+    apiSource: 'validated_external_link',
+  };
+}
+
 export function ImportExternalModal({ open, onClose, onImported }: ImportExternalModalProps) {
   const { firebaseUser, profile } = useAuth();
   const [url, setUrl] = useState('');
@@ -42,19 +144,27 @@ export function ImportExternalModal({ open, onClose, onImported }: ImportExterna
     setLoadingPreview(true);
 
     try {
+      const trimmed = url.trim();
       const resp = await fetch('/api/youtube/import', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: url.trim() }),
-      });
-      const data = await resp.json();
-      if (!resp.ok) {
-        setError(data?.error || 'Impossible d’analyser ce lien.');
+        body: JSON.stringify({ url: trimmed }),
+      }).catch(() => null);
+
+      if (resp && resp.headers.get('content-type')?.includes('application/json')) {
+        const data = await resp.json();
+        if (!resp.ok) {
+          setError(data?.error || 'Impossible d’analyser ce lien.');
+          return;
+        }
+        setPreview(data as ImportPreview);
         return;
       }
-      setPreview(data as ImportPreview);
-    } catch {
-      setError('Erreur réseau lors de la vérification du lien.');
+
+      const fallback = await fallbackStaticImport(trimmed);
+      setPreview(fallback);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erreur réseau lors de la vérification du lien.');
     } finally {
       setLoadingPreview(false);
     }
@@ -105,14 +215,19 @@ export function ImportExternalModal({ open, onClose, onImported }: ImportExterna
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-      <div className="w-full max-w-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl p-6 space-y-5">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <Link2 className="w-5 h-5 text-[var(--accent-text)]" />
-            <h2 className="text-lg font-bold text-[var(--text-primary)]">Importer un lien musical externe</h2>
+    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+      <div className="w-full max-w-xl max-h-[90dvh] overflow-y-auto overscroll-y-contain app-scroll-region bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl p-4 sm:p-6 space-y-5">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Link2 className="w-5 h-5 text-[var(--accent-text)] shrink-0" />
+            <h2 className="text-base sm:text-lg font-bold text-[var(--text-primary)] truncate">Importer un lien musical externe</h2>
           </div>
-          <button type="button" onClick={onClose} className="p-2 text-[var(--text-muted)] hover:text-[var(--text-primary)] rounded-lg">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Fermer"
+            className="min-w-[40px] min-h-[40px] flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] rounded-lg shrink-0"
+          >
             <X className="w-5 h-5" />
           </button>
         </div>

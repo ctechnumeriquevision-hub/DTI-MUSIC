@@ -13,6 +13,7 @@ import {
 } from 'firebase/firestore';
 import { CheckCircle2, Database, DollarSign, Shield, Sparkles, Users } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { STUDIO_ASSETS } from '../lib/assets';
 import { clampStr, db, formatDateFr, formatFcfa } from '../lib/firebase';
 import { seedDtiPlatformData } from '../lib/seedData';
 import {
@@ -403,7 +404,7 @@ export function AdminPage({
       location: clampStr(eventLocation, 160),
       eventDate: clampStr(eventDate, 60),
       organizer: 'DTI Events',
-      coverUrl: '/src/assets/images/dti_event_showcase_1795960017501.jpg',
+      coverUrl: STUDIO_ASSETS.eventShowcase,
       status: 'OPEN',
       participantsCount: 0,
       createdAt: serverTimestamp(),
@@ -415,7 +416,7 @@ export function AdminPage({
   };
 
   return (
-    <div className="space-y-8 pb-28">
+    <div className="space-y-8 pb-4 min-w-0">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold text-[var(--text-primary)]">Administration DTI MUSIC</h1>
@@ -447,7 +448,7 @@ export function AdminPage({
       )}
 
       {/* Navigation Tabs */}
-      <div className="flex items-center gap-1 p-1 bg-[var(--bg-surface)] rounded-xl border border-[var(--border-subtle)] overflow-x-auto">
+      <div className="flex items-center gap-1 p-1 bg-[var(--bg-surface)] rounded-xl border border-[var(--border-subtle)] overflow-x-auto max-w-full min-w-0">
         {[
           { id: 'overview', label: 'Vue générale' },
           { id: 'finance', label: 'Fonds Artistes & Recettes' },
@@ -649,7 +650,7 @@ export function AdminPage({
                   step={100}
                   value={creditAmountFcfa}
                   onChange={(e) => setCreditAmountFcfa(Number(e.target.value))}
-                  className="w-36 px-3 py-2 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-xs font-mono text-[var(--text-primary)]"
+                  className="w-full sm:w-36 px-3 py-2 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-xs font-mono text-[var(--text-primary)]"
                 />
                 <button
                   type="submit"

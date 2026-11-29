@@ -29,11 +29,13 @@ export const APPLICATION_CATEGORIES = [
   'Manager',
 ] as const;
 
+import { STUDIO_ASSETS } from '../lib/assets';
+
 export const GENERATED_COVERS = [
-  '/src/assets/images/dti_cover_afro_1795960016340.jpg',
-  '/src/assets/images/dti_cover_drill_1795960016726.jpg',
-  '/src/assets/images/dti_cover_rnb_1795960016908.jpg',
-  '/src/assets/images/dti_media_editorial_1795960018132.jpg',
+  STUDIO_ASSETS.coverAfro,
+  STUDIO_ASSETS.coverDrill,
+  STUDIO_ASSETS.coverRnb,
+  STUDIO_ASSETS.mediaEditorial,
 ] as const;
 
 export interface UserPublic {
