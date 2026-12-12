@@ -693,6 +693,18 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["actorId", "action", "details", "createdAt"]
+    },
+    "PhoneAuthLink": {
+      "title": "PhoneAuthLink",
+      "description": "Encrypted phone-hash to auth-email resolver (zero plaintext PII).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "cipherEmail": { "type": "string", "minLength": 16, "maxLength": 600 },
+        "iv": { "type": "string", "minLength": 8, "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "cipherEmail", "iv", "updatedAt"]
     }
   },
   "firestore": {
@@ -847,6 +859,10 @@
     "/systemLogs/{logId}": {
       "schema": { "$ref": "#/entities/SystemLog" },
       "description": "Audit logs."
+    },
+    "/phoneAuthLinks/{linkId}": {
+      "schema": { "$ref": "#/entities/PhoneAuthLink" },
+      "description": "Encrypted phone-hash login resolver (zero plaintext PII)."
     }
   }
 }
