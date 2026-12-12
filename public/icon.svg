@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="bgGrad" cx="50%" cy="44%" r="65%">
+      <stop offset="0%" stop-color="#1D1216" />
+      <stop offset="65%" stop-color="#0D0D12" />
+      <stop offset="100%" stop-color="#09090D" />
+    </radialGradient>
+    <linearGradient id="crimsonGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#EF4444" />
+      <stop offset="100%" stop-color="#DC2626" />
+    </linearGradient>
+  </defs>
+
+  <!-- Full-bleed dark studio background (opaque for iOS & Android) -->
+  <rect width="512" height="512" fill="url(#bgGrad)" />
+
+  <!-- Outer crimson crest ring -->
+  <circle cx="256" cy="256" r="200" fill="none" stroke="#DC2626" stroke-opacity="0.35" stroke-width="5" />
+
+  <!-- 5-bar Crimson Sonic Crown -->
+  <g fill="url(#crimsonGrad)">
+    <rect x="161" y="158" width="20" height="50" rx="10" />
+    <rect x="201" y="132" width="22" height="76" rx="11" />
+    <rect x="243" y="110" width="26" height="98" rx="13" />
+    <rect x="289" y="132" width="22" height="76" rx="11" />
+    <rect x="331" y="158" width="20" height="50" rx="10" />
+    <rect x="161" y="219" width="190" height="6" rx="3" opacity="0.92" />
+  </g>
+
+  <!-- Crisp Geometric DTI Monogram -->
+  <g fill="#FFFFFF">
+    <!-- D -->
+    <path fill-rule="evenodd" d="M169 242 H199 C219 242 229 254 229 278 C229 302 219 314 199 314 H169 Z M185 257 V299 H198 C208 299 213 291 213 278 C213 265 208 257 198 257 Z" />
+    <!-- T -->
+    <path d="M247 242 H307 V257 H286 V314 H268 V257 H247 Z" />
+    <!-- I -->
+    <rect x="325" y="242" width="18" height="72" rx="2" />
+  </g>
+
+  <!-- Crisp Geometric MUSIC Wordmark -->
+  <g fill="#EF4444">
+    <!-- M -->
+    <path d="M161 370 V332 H170 L180 352 L190 332 H199 V370 H191 V346 L180 366 L169 346 V370 Z" />
+    <!-- U -->
+    <path d="M213 332 H221 V355 C221 361 224 363 228 363 C232 363 235 361 235 355 V332 H243 V355 C243 365 237 370 228 370 C219 370 213 365 213 355 Z" />
+    <!-- S -->
+    <path d="M284 339 C282 334 277 332 271 332 C262 332 257 337 257 343 C257 350 263 353 272 355 C277 356 278 357 278 360 C278 362 275 363 271 363 C266 363 263 362 261 359 L256 364 C259 368 264 370 271 370 C280 370 286 365 286 359 C286 352 280 349 271 347 C266 346 265 345 265 342 C265 340 267 339 271 339 C275 339 277 340 279 343 Z" />
+    <!-- I -->
+    <rect x="299" y="332" width="9" height="38" rx="1.5" />
+    <!-- C -->
+    <path d="M351 341 C348 335 343 332 337 332 C327 332 322 340 322 351 C322 362 327 370 337 370 C343 370 348 367 351 361 L345 357 C343 361 340 363 337 363 C332 363 330 358 330 351 C330 344 332 339 337 339 C340 339 343 341 345 345 Z" />
+  </g>
+</svg>

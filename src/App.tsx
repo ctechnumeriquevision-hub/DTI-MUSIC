@@ -329,7 +329,11 @@ function DtiMusicShell() {
             onClick={() => navigateTo('discovery')}
             className="text-base sm:text-lg font-display font-bold tracking-tight text-[var(--text-primary)] whitespace-nowrap shrink-0 flex items-center gap-2 min-h-[40px]"
           >
-            <span className="w-2.5 h-2.5 rounded-full bg-[var(--accent)] inline-block shrink-0" />
+            <img
+              src="/icon.svg"
+              alt="Logo DTI MUSIC"
+              className="w-8 h-8 rounded-lg shrink-0"
+            />
             DTI MUSIC
           </button>
 
