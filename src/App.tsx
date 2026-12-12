@@ -78,7 +78,15 @@ type PageView =
   | 'admin';
 
 function DtiMusicShell() {
-  const { firebaseUser, profile, isAdmin, setAuthModalOpen, signOutUser } = useAuth();
+  const {
+    firebaseUser,
+    profile,
+    cachedUserHint,
+    loading: authLoading,
+    isAdmin,
+    setAuthModalOpen,
+    signOutUser,
+  } = useAuth();
   const { mode, resolvedTheme, setMode } = useTheme();
 
   const mainScrollRef = useRef<HTMLElement | null>(null);
@@ -330,7 +338,7 @@ function DtiMusicShell() {
             className="text-base sm:text-lg font-display font-bold tracking-tight text-[var(--text-primary)] whitespace-nowrap shrink-0 flex items-center gap-2 min-h-[40px]"
           >
             <img
-              src="/icon.svg"
+              src={`${import.meta.env.BASE_URL}icon.svg`}
               alt="Logo DTI MUSIC"
               className="w-8 h-8 rounded-lg shrink-0"
             />
@@ -373,7 +381,7 @@ function DtiMusicShell() {
 
           {/* Zone 3: Primary Action / Notifications / Account */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            {firebaseUser ? (
+            {firebaseUser || (authLoading && cachedUserHint) ? (
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
@@ -391,12 +399,16 @@ function DtiMusicShell() {
 
                 <button
                   type="button"
-                  onClick={() => openArtistProfile(firebaseUser.uid)}
+                  onClick={() => openArtistProfile(firebaseUser?.uid || cachedUserHint?.uid || '')}
                   className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 min-h-[38px] rounded-xl bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle-hover)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-primary)] whitespace-nowrap shrink-0 transition-colors"
                 >
                   <UserIcon className="w-3.5 h-3.5 text-[var(--accent-text)] shrink-0" />
                   <span className="max-w-[84px] sm:max-w-[115px] truncate">
-                    {profile?.stageName || profile?.displayName || 'Mon profil'}
+                    {profile?.stageName ||
+                      profile?.displayName ||
+                      firebaseUser?.displayName ||
+                      cachedUserHint?.label ||
+                      'Mon profil'}
                   </span>
                 </button>
 
@@ -409,6 +421,11 @@ function DtiMusicShell() {
                   <LogOut className="w-4 h-4" />
                 </button>
               </div>
+            ) : authLoading ? (
+              <div
+                aria-hidden="true"
+                className="w-24 min-h-[38px] rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] animate-pulse shrink-0"
+              />
             ) : (
               <button
                 type="button"
@@ -644,10 +661,10 @@ function DtiMusicShell() {
                 );
               })}
 
-              {firebaseUser && (
+              {(firebaseUser || (authLoading && cachedUserHint)) && (
                 <button
                   type="button"
-                  onClick={() => openArtistProfile(firebaseUser.uid)}
+                  onClick={() => openArtistProfile(firebaseUser?.uid || cachedUserHint?.uid || '')}
                   className="p-3.5 rounded-xl border bg-[var(--bg-canvas)] border-[var(--border-subtle)] text-left flex items-center gap-2.5 text-xs font-semibold text-[var(--text-primary)]"
                 >
                   <UserIcon className="w-4 h-4 shrink-0 text-[var(--accent-text)]" />

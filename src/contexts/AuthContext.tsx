@@ -28,6 +28,39 @@ export function checkIsVerifiedMember(user: User | null): boolean {
   return Boolean(user.emailVerified || user.phoneNumber || isPasswordProvider || isPhoneAuthEmail(user.email));
 }
 
+const AUTH_UI_HINT_KEY = 'dti_auth_ui_hint_v1';
+
+export interface AuthUiHint {
+  uid: string;
+  label: string;
+}
+
+function readCachedAuthHint(): AuthUiHint | null {
+  try {
+    const raw = window.localStorage.getItem(AUTH_UI_HINT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<AuthUiHint>;
+    if (typeof parsed?.uid === 'string' && typeof parsed?.label === 'string' && parsed.uid && parsed.label) {
+      return { uid: parsed.uid, label: parsed.label };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+function writeCachedAuthHint(hint: AuthUiHint | null): void {
+  try {
+    if (!hint) {
+      window.localStorage.removeItem(AUTH_UI_HINT_KEY);
+    } else {
+      window.localStorage.setItem(AUTH_UI_HINT_KEY, JSON.stringify(hint));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export interface SignUpAccountInput {
   email: string;
   e164Phone?: string;
@@ -39,6 +72,7 @@ interface AuthContextValue {
   firebaseUser: User | null;
   profile: UserPublic | null;
   privateProfile: UserPrivate | null;
+  cachedUserHint: AuthUiHint | null;
   isAdmin: boolean;
   isVerifiedMember: boolean;
   loading: boolean;
@@ -57,6 +91,7 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [cachedUserHint, setCachedUserHint] = useState<AuthUiHint | null>(() => readCachedAuthHint());
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserPublic | null>(null);
   const [privateProfile, setPrivateProfile] = useState<UserPrivate | null>(null);
@@ -73,47 +108,53 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setPrivateProfile(null);
       setIsAdmin(false);
       setNeedsOnboarding(false);
+      setCachedUserHint(null);
+      writeCachedAuthHint(null);
       setLoading(false);
       return null;
     }
 
     let loadedProfile: UserPublic | null = null;
     try {
-      const pubRef = doc(db, 'users', user.uid);
-      const pubSnap = await getDoc(pubRef);
+      const checkAdminDoc =
+        Boolean(user.emailVerified) &&
+        user.email?.toLowerCase() !== BOOTSTRAP_ADMIN_EMAIL.toLowerCase();
+
+      const [pubSnap, privSnap, adminSnap] = await Promise.all([
+        getDoc(doc(db, 'users', user.uid)),
+        getDoc(doc(db, 'users', user.uid, 'private', 'profile')).catch(() => null),
+        checkAdminDoc ? getDoc(doc(db, 'admins', user.uid)).catch(() => null) : Promise.resolve(null),
+      ]);
+
       if (pubSnap.exists()) {
         loadedProfile = pubSnap.data() as UserPublic;
         setProfile(loadedProfile);
         setLastSignedInProfile(loadedProfile);
         setNeedsOnboarding(false);
+        setPrivateProfile(privSnap?.exists() ? (privSnap.data() as UserPrivate) : null);
 
-        try {
-          const privSnap = await getDoc(doc(db, 'users', user.uid, 'private', 'profile'));
-          setPrivateProfile(privSnap.exists() ? (privSnap.data() as UserPrivate) : null);
-        } catch {
-          setPrivateProfile(null);
-        }
+        const nextHint: AuthUiHint = {
+          uid: user.uid,
+          label: loadedProfile.stageName || loadedProfile.displayName || user.displayName || 'Mon profil',
+        };
+        setCachedUserHint(nextHint);
+        writeCachedAuthHint(nextHint);
       } else {
         setProfile(null);
         setPrivateProfile(null);
         setNeedsOnboarding(true);
+        setCachedUserHint(null);
+        writeCachedAuthHint(null);
       }
 
       let adminFlag =
         Boolean(user.emailVerified) &&
         user.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase();
 
-      if (!adminFlag && user.emailVerified) {
-        try {
-          const adminSnap = await getDoc(doc(db, 'admins', user.uid));
-          if (adminSnap.exists()) {
-            const role = adminSnap.data()?.role;
-            if (role === 'ADMIN' || role === 'SUPER_ADMIN') {
-              adminFlag = true;
-            }
-          }
-        } catch {
-          adminFlag = false;
+      if (!adminFlag && adminSnap?.exists()) {
+        const role = adminSnap.data()?.role;
+        if (role === 'ADMIN' || role === 'SUPER_ADMIN') {
+          adminFlag = true;
         }
       }
       setIsAdmin(adminFlag);
@@ -239,11 +280,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signOutUser = useCallback(async () => {
     await signOut(auth);
+    setFirebaseUser(null);
     setProfile(null);
     setPrivateProfile(null);
     setIsAdmin(false);
     setNeedsOnboarding(false);
     setLastSignedInProfile(null);
+    setCachedUserHint(null);
+    writeCachedAuthHint(null);
   }, []);
 
   const isVerifiedMember = checkIsVerifiedMember(firebaseUser);
@@ -254,6 +298,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         firebaseUser,
         profile,
         privateProfile,
+        cachedUserHint,
         isAdmin,
         isVerifiedMember,
         loading,
