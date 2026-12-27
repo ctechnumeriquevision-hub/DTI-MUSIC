@@ -3,7 +3,8 @@ import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
 import { ExternalLink, Link2, Loader2, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { clampStr, db, handleFirestoreError, OperationType } from '../lib/firebase';
-import { ExternalPlatform } from '../types/dti';
+import { extractYoutubeVideoId, getYoutubeThumbnailUrl } from '../lib/youtube';
+import { ExternalMedia, ExternalPlatform } from '../types/dti';
 
 interface ImportPreview {
   platform: ExternalPlatform;
@@ -22,7 +23,7 @@ interface ImportPreview {
 interface ImportExternalModalProps {
   open: boolean;
   onClose: () => void;
-  onImported?: () => void;
+  onImported?: (created?: ExternalMedia) => void;
 }
 
 const ALLOWED_EXTERNAL_HOSTS = new Set([
@@ -44,9 +45,50 @@ const ALLOWED_EXTERNAL_HOSTS = new Set([
 ]);
 
 async function fallbackStaticImport(rawUrl: string): Promise<ImportPreview> {
+  const trimmed = rawUrl.trim();
+  const normalized = /^https?:\/\//i.test(trimmed)
+    ? trimmed.replace(/^http:\/\//i, 'https://')
+    : `https://${trimmed}`;
+
+  const directYtId = extractYoutubeVideoId(normalized);
+  if (directYtId) {
+    const canonical = `https://www.youtube.com/watch?v=${directYtId}`;
+    const isShort = normalized.toLowerCase().includes('/shorts/');
+    try {
+      const oembedResp = await fetch(
+        `https://www.youtube.com/oembed?url=${encodeURIComponent(canonical)}&format=json`
+      );
+      if (oembedResp.ok) {
+        const data = (await oembedResp.json()) as { title?: string; author_name?: string; thumbnail_url?: string };
+        return {
+          platform: 'YOUTUBE',
+          externalId: directYtId,
+          originalUrl: canonical,
+          title: data.title || 'Clip YouTube',
+          channelName: data.author_name || 'Chaîne YouTube',
+          thumbnailUrl: getYoutubeThumbnailUrl(directYtId, data.thumbnail_url),
+          contentType: isShort ? 'Short' : 'Clip',
+          apiSource: 'youtube_oembed_client',
+        };
+      }
+    } catch {
+      // ignore network/CORS errors and use deterministic YouTube thumbnail
+    }
+    return {
+      platform: 'YOUTUBE',
+      externalId: directYtId,
+      originalUrl: canonical,
+      title: 'Mon clip YouTube',
+      channelName: 'YouTube',
+      thumbnailUrl: getYoutubeThumbnailUrl(directYtId),
+      contentType: isShort ? 'Short' : 'Clip',
+      apiSource: 'youtube_static_fallback',
+    };
+  }
+
   let parsed: URL;
   try {
-    parsed = new URL(rawUrl);
+    parsed = new URL(normalized);
   } catch {
     throw new Error('Format d’URL invalide.');
   }
@@ -58,48 +100,6 @@ async function fallbackStaticImport(rawUrl: string): Promise<ImportPreview> {
     throw new Error(
       'Domaine non autorisé. Plateformes acceptées : YouTube, SoundCloud, Audiomack, TikTok, Facebook, Instagram.'
     );
-  }
-
-  if (host.includes('youtube.com') || host === 'youtu.be') {
-    let videoId = '';
-    if (host === 'youtu.be') {
-      videoId = parsed.pathname.replace(/^\//, '').split('/')[0] || '';
-    } else if (parsed.pathname === '/watch') {
-      videoId = parsed.searchParams.get('v') || '';
-    } else {
-      const m = parsed.pathname.match(/^\/(?:shorts|embed|live)\/([a-zA-Z0-9_-]{11})/);
-      if (m) videoId = m[1];
-    }
-    if (!/^[a-zA-Z0-9_-]{11}$/.test(videoId)) {
-      throw new Error('Identifiant vidéo YouTube invalide.');
-    }
-    const canonical = `https://www.youtube.com/watch?v=${videoId}`;
-    const oembedResp = await fetch(
-      `https://www.youtube.com/oembed?url=${encodeURIComponent(canonical)}&format=json`
-    );
-    if (!oembedResp.ok) {
-      return {
-        platform: 'YOUTUBE',
-        externalId: videoId,
-        originalUrl: canonical,
-        title: `Vidéo YouTube (${videoId})`,
-        channelName: 'YouTube',
-        thumbnailUrl: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
-        contentType: parsed.pathname.includes('/shorts/') ? 'Short' : 'Clip',
-        apiSource: 'youtube_static_fallback',
-      };
-    }
-    const data = (await oembedResp.json()) as { title?: string; author_name?: string; thumbnail_url?: string };
-    return {
-      platform: 'YOUTUBE',
-      externalId: videoId,
-      originalUrl: canonical,
-      title: data.title || 'Vidéo YouTube',
-      channelName: data.author_name || 'Chaîne YouTube',
-      thumbnailUrl: data.thumbnail_url || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
-      contentType: parsed.pathname.includes('/shorts/') ? 'Short' : 'Clip',
-      apiSource: 'youtube_oembed_client',
-    };
   }
 
   const platform: ExternalPlatform = host.includes('soundcloud.com')
@@ -133,6 +133,7 @@ export function ImportExternalModal({ open, onClose, onImported }: ImportExterna
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [saving, setSaving] = useState(false);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
+  const [customTitle, setCustomTitle] = useState('');
   const [error, setError] = useState('');
 
   if (!open) return null;
@@ -151,18 +152,16 @@ export function ImportExternalModal({ open, onClose, onImported }: ImportExterna
         body: JSON.stringify({ url: trimmed }),
       }).catch(() => null);
 
-      if (resp && resp.headers.get('content-type')?.includes('application/json')) {
-        const data = await resp.json();
-        if (!resp.ok) {
-          setError(data?.error || 'Impossible d’analyser ce lien.');
-          return;
-        }
-        setPreview(data as ImportPreview);
+      if (resp && resp.ok && resp.headers.get('content-type')?.includes('application/json')) {
+        const data = (await resp.json()) as ImportPreview;
+        setPreview(data);
+        setCustomTitle(data.title || 'Clip YouTube');
         return;
       }
 
       const fallback = await fallbackStaticImport(trimmed);
       setPreview(fallback);
+      setCustomTitle(fallback.title || 'Clip YouTube');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erreur réseau lors de la vérification du lien.');
     } finally {
@@ -180,12 +179,13 @@ export function ImportExternalModal({ open, onClose, onImported }: ImportExterna
     setSaving(true);
     setError('');
     try {
+      const finalTitle = clampStr(customTitle.trim() || preview.title || 'Clip YouTube', 200);
       const payload: Record<string, unknown> = {
         artistId: firebaseUser.uid,
         artistName: clampStr(profile.stageName || profile.displayName, 100),
         platform: preview.platform,
         originalUrl: clampStr(preview.originalUrl, 500),
-        title: clampStr(preview.title, 200),
+        title: finalTitle,
         contentType: preview.contentType,
         createdAt: serverTimestamp(),
       };
@@ -198,10 +198,30 @@ export function ImportExternalModal({ open, onClose, onImported }: ImportExterna
         payload.publicViewCount = preview.publicViewCount;
       }
 
-      await addDoc(collection(db, 'externalMedia'), payload);
+      const ref = await addDoc(collection(db, 'externalMedia'), payload);
+      const optimisticClip: ExternalMedia = {
+        id: ref.id,
+        artistId: firebaseUser.uid,
+        artistName: clampStr(profile.stageName || profile.displayName, 100),
+        platform: preview.platform,
+        originalUrl: clampStr(preview.originalUrl, 500),
+        externalId: preview.externalId ? clampStr(preview.externalId, 120) : undefined,
+        title: finalTitle,
+        channelName: preview.channelName ? clampStr(preview.channelName, 120) : undefined,
+        thumbnailUrl: preview.thumbnailUrl ? clampStr(preview.thumbnailUrl, 500) : undefined,
+        description: preview.description ? clampStr(preview.description, 1000) : undefined,
+        publishedAt: preview.publishedAt ? clampStr(preview.publishedAt, 60) : undefined,
+        publicViewCount:
+          typeof preview.publicViewCount === 'number' && !Number.isNaN(preview.publicViewCount)
+            ? preview.publicViewCount
+            : undefined,
+        contentType: preview.contentType,
+        createdAt: new Date().toISOString(),
+      };
       setUrl('');
+      setCustomTitle('');
       setPreview(null);
-      onImported?.();
+      onImported?.(optimisticClip);
       onClose();
     } catch (err) {
       try {
@@ -290,8 +310,23 @@ export function ImportExternalModal({ open, onClose, onImported }: ImportExterna
               </div>
             </div>
 
+            <div>
+              <label htmlFor="dti-clip-title" className="block text-[11px] text-[var(--text-muted)] mb-1">
+                Titre affiché sur la plateforme
+              </label>
+              <input
+                id="dti-clip-title"
+                type="text"
+                maxLength={200}
+                value={customTitle}
+                onChange={(e) => setCustomTitle(e.target.value)}
+                placeholder="Ex : Mon nouveau clip officiel"
+                className="w-full px-3 py-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] focus:outline-none focus:border-[#DC2626]"
+              />
+            </div>
+
             <div className="text-[11px] text-[var(--text-muted)] pt-2 border-t border-[var(--border-faint)] flex items-center justify-between gap-2">
-              <span>Les lectures externes ne sont jamais comptabilisées comme écoutes internes rémunérables.</span>
+              <span>Le clip sera visible et visionnable directement dans Découverte et sur votre profil.</span>
               <a
                 href={preview.originalUrl}
                 target="_blank"
@@ -316,7 +351,7 @@ export function ImportExternalModal({ open, onClose, onImported }: ImportExterna
                 onClick={handleConfirmSave}
                 className="px-4 py-2 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-xs font-semibold text-white"
               >
-                {saving ? 'Enregistrement...' : 'Valider et ajouter à mon profil'}
+                {saving ? 'Publication...' : 'Publier sur mon profil & Découverte'}
               </button>
             </div>
           </div>

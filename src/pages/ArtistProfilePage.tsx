@@ -13,6 +13,7 @@ import {
 } from 'firebase/firestore';
 import {
   Award,
+  Check,
   CheckCircle2,
   Edit3,
   ExternalLink,
@@ -26,19 +27,23 @@ import {
   Play,
   Plus,
   Send,
+  Share2,
   Star,
   Upload,
   UserCheck,
   UserPlus,
   Users,
+  Video,
   X,
 } from 'lucide-react';
 import { CollaborateModal } from '../components/CollaborateModal';
+import { YoutubeWatchModal } from '../components/YoutubeWatchModal';
 import { useAuth } from '../contexts/AuthContext';
 import { usePlayer } from '../contexts/PlayerContext';
 import { resolveAssetUrl, STUDIO_ASSETS } from '../lib/assets';
 import { COUNTRY_DIAL_OPTIONS } from '../lib/countries';
 import { clampStr, db, formatDateFr } from '../lib/firebase';
+import { extractYoutubeVideoId, getYoutubeThumbnailUrl } from '../lib/youtube';
 import {
   ALL_PROFESSIONS,
   AVAILABILITY_LABELS,
@@ -98,6 +103,8 @@ export function ArtistProfilePage({
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<'parcours' | 'tracks' | 'clips' | 'posts' | 'campaigns'>('parcours');
   const [editOpen, setEditOpen] = useState(false);
+  const [activeYoutubeClip, setActiveYoutubeClip] = useState<ExternalMedia | null>(null);
+  const [copiedClipId, setCopiedClipId] = useState<string | null>(null);
 
   // Social / Collab state
   const [followed, setFollowed] = useState(false);
@@ -193,7 +200,59 @@ export function ArtistProfilePage({
 
   const isOwner = firebaseUser?.uid === artistId;
   const artistTracks = tracks.filter((t) => t.artistId === artistId);
-  const artistClips = externalMedia.filter((m) => m.artistId === artistId);
+  const artistClips = (() => {
+    const seenYtIds = new Set<string>();
+    const list: ExternalMedia[] = [];
+    for (const m of externalMedia.filter((item) => item.artistId === artistId)) {
+      const ytId = m.platform === 'YOUTUBE' ? m.externalId || extractYoutubeVideoId(m.originalUrl) : null;
+      if (ytId) {
+        if (seenYtIds.has(ytId)) continue;
+        seenYtIds.add(ytId);
+        list.push({ ...m, externalId: ytId, thumbnailUrl: getYoutubeThumbnailUrl(ytId, m.thumbnailUrl) });
+      } else {
+        list.push(m);
+      }
+    }
+    for (const t of artistTracks) {
+      const ytId = extractYoutubeVideoId(t.externalUrl);
+      if (ytId && !seenYtIds.has(ytId)) {
+        seenYtIds.add(ytId);
+        list.push({
+          id: `track-yt-${t.id}`,
+          artistId: t.artistId,
+          artistName: t.artistName,
+          platform: 'YOUTUBE',
+          originalUrl: t.externalUrl || `https://www.youtube.com/watch?v=${ytId}`,
+          externalId: ytId,
+          title: t.title,
+          channelName: t.artistName,
+          thumbnailUrl: getYoutubeThumbnailUrl(ytId),
+          contentType: 'Clip',
+          createdAt: t.createdAt,
+        });
+      }
+    }
+    if (artist?.youtubeUrl) {
+      const ytId = extractYoutubeVideoId(artist.youtubeUrl);
+      if (ytId && !seenYtIds.has(ytId)) {
+        seenYtIds.add(ytId);
+        list.push({
+          id: `profile-yt-${artist.uid}`,
+          artistId: artist.uid,
+          artistName: artist.stageName || artist.displayName,
+          platform: 'YOUTUBE',
+          originalUrl: artist.youtubeUrl,
+          externalId: ytId,
+          title: `Clip YouTube — ${artist.stageName || artist.displayName}`,
+          channelName: artist.stageName || artist.displayName,
+          thumbnailUrl: getYoutubeThumbnailUrl(ytId),
+          contentType: 'Clip',
+          createdAt: artist.updatedAt || artist.createdAt,
+        });
+      }
+    }
+    return list;
+  })();
   const artistPosts = posts.filter((p) => p.authorId === artistId);
   const artistCampaigns = campaigns.filter((c) => c.artistId === artistId);
   const artistAchievements = achievements.filter((a) => a.userId === artistId);
@@ -871,26 +930,136 @@ export function ArtistProfilePage({
       )}
 
       {tab === 'clips' && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {artistClips.length === 0 ? (
-            <div className="sm:col-span-2 lg:col-span-3 p-8 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-center text-xs text-[var(--text-muted)]">
-              Aucun clip externe importé.
-            </div>
-          ) : (
-            artistClips.map((m) => (
-              <a
-                key={m.id}
-                href={m.originalUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--accent)] space-y-2 transition-colors"
+        <div className="space-y-4">
+          {firebaseUser?.uid === artistId && (
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={onOpenImport}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-semibold transition-colors"
               >
-                <p className="text-xs text-[var(--accent-text)]">Externe · {m.platform}</p>
-                <h3 className="text-sm font-semibold text-[var(--text-primary)] line-clamp-1">{m.title}</h3>
-                <p className="text-xs text-[var(--text-muted)] truncate">{m.channelName || m.originalUrl}</p>
-              </a>
-            ))
+                <Video className="w-4 h-4" />
+                Ajouter un lien YouTube
+              </button>
+            </div>
           )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {artistClips.length === 0 ? (
+              <div className="sm:col-span-2 lg:col-span-3 p-8 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-center text-xs text-[var(--text-muted)] space-y-2">
+                <Video className="w-6 h-6 text-[var(--accent-text)] mx-auto" />
+                <p>Aucun clip externe importé pour l’instant.</p>
+                {firebaseUser?.uid === artistId && (
+                  <p>Collez le lien de votre musique YouTube pour la rendre visible et visionnable directement sur la plateforme.</p>
+                )}
+              </div>
+            ) : (
+              artistClips.map((m) => (
+                <div
+                  key={m.id}
+                  className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] overflow-hidden flex flex-col"
+                >
+                  <div className="relative aspect-video bg-[var(--bg-elevated)]">
+                    {m.thumbnailUrl ? (
+                      <img
+                        src={m.thumbnailUrl}
+                        alt={m.title}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center text-xs text-[var(--text-muted)]">
+                        {m.platform}
+                      </div>
+                    )}
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent" />
+                    {m.platform === 'YOUTUBE' && m.externalId ? (
+                      <button
+                        type="button"
+                        onClick={() => setActiveYoutubeClip(m)}
+                        aria-label={`Regarder ${m.title}`}
+                        className="absolute inset-0 flex items-center justify-center"
+                      >
+                        <span className="px-4 py-2 rounded-full bg-black/80 border border-white/20 text-xs font-semibold text-white inline-flex items-center gap-1.5 hover:bg-[var(--accent)] transition-colors">
+                          <Play className="w-3.5 h-3.5" /> Regarder le clip
+                        </span>
+                      </button>
+                    ) : (
+                      <a
+                        href={m.originalUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="absolute inset-0 flex items-center justify-center"
+                      >
+                        <span className="px-4 py-2 rounded-full bg-black/80 border border-white/20 text-xs font-semibold text-white inline-flex items-center gap-1.5 hover:bg-[var(--accent)] transition-colors">
+                          <ExternalLink className="w-3.5 h-3.5" /> Ouvrir
+                        </span>
+                      </a>
+                    )}
+                  </div>
+                  <div className="p-4 space-y-2 flex-1 flex flex-col justify-between">
+                    <div>
+                      <p className="text-[11px] text-[var(--accent-text)]">Clip {m.platform} · {m.contentType}</p>
+                      <h3 className="text-sm font-semibold text-[var(--text-primary)] line-clamp-1 mt-0.5">{m.title}</h3>
+                      <p className="text-xs text-[var(--text-muted)] truncate">{m.channelName || m.originalUrl}</p>
+                    </div>
+                    <div className="pt-2 border-t border-[var(--border-faint)] flex items-center justify-between text-[11px] text-[var(--text-muted)]">
+                      <span>{formatDateFr(m.createdAt)}</span>
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void navigator.clipboard?.writeText(m.originalUrl);
+                            setCopiedClipId(m.id);
+                            window.setTimeout(() => setCopiedClipId((prev) => (prev === m.id ? null : prev)), 2000);
+                          }}
+                          className="inline-flex items-center gap-1 hover:text-[var(--text-primary)]"
+                        >
+                          {copiedClipId === m.id ? (
+                            <>
+                              <Check className="w-3 h-3 text-emerald-500" /> Copié
+                            </>
+                          ) : (
+                            <>
+                              <Share2 className="w-3 h-3" /> Partager
+                            </>
+                          )}
+                        </button>
+                        <a
+                          href={m.originalUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-[var(--accent-text)] hover:underline"
+                        >
+                          YouTube <ExternalLink className="w-3 h-3" />
+                        </a>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+
+          <YoutubeWatchModal
+            item={
+              activeYoutubeClip && activeYoutubeClip.externalId
+                ? {
+                    id: activeYoutubeClip.id,
+                    youtubeId: activeYoutubeClip.externalId,
+                    title: activeYoutubeClip.title,
+                    artistId: activeYoutubeClip.artistId,
+                    artistName: activeYoutubeClip.artistName,
+                    originalUrl: activeYoutubeClip.originalUrl,
+                  }
+                : null
+            }
+            onClose={() => setActiveYoutubeClip(null)}
+            onSelectArtist={() => setActiveYoutubeClip(null)}
+            onRewarded={() => {
+              onRefresh();
+            }}
+          />
         </div>
       )}
 

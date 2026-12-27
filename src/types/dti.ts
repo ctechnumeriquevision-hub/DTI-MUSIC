@@ -434,6 +434,39 @@ export interface ExternalMedia {
   createdAt?: unknown;
 }
 
+export interface ViewPointWallet {
+  userId: string;
+  balance: number;
+  totalEarned: number;
+  totalSpent: number;
+  updatedAt?: unknown;
+}
+
+export interface VideoViewCampaign {
+  id: string;
+  artistId: string;
+  artistName: string;
+  youtubeId: string;
+  originalUrl: string;
+  title: string;
+  thumbnailUrl?: string;
+  targetViews: number;
+  completedViews: number;
+  status: 'ACTIVE' | 'COMPLETED';
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface ClipViewReward {
+  id: string;
+  youtubeId: string;
+  userId: string;
+  watchSeconds: number;
+  reason: 'WATCH_40S' | 'VIDEO_ENDED';
+  campaignId?: string;
+  createdAt?: unknown;
+}
+
 export interface Playlist {
   id: string;
   ownerId: string;
@@ -669,6 +702,8 @@ export interface AdminSettings {
   remunerationActive: boolean;
   minPayoutFcfa: number;
   remunerationRateNote?: string;
+  brandName?: string;
+  brandLogoUrl?: string;
   updatedAt?: unknown;
 }
 

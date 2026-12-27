@@ -13,7 +13,7 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { Award, CheckCircle2, Database, DollarSign, FolderKanban, Shield, Sparkles, Star, Trash2, Users } from 'lucide-react';
+import { Award, CheckCircle2, Database, DollarSign, FolderKanban, Image as ImageIcon, Keyboard, RotateCcw, Shield, Sparkles, Star, Trash2, Upload, Users } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { STUDIO_ASSETS } from '../lib/assets';
 import { clampStr, db, formatDateFr, formatFcfa } from '../lib/firebase';
@@ -42,6 +42,54 @@ interface AdminPageProps {
   packages: CampaignPackage[];
   adminSettings: AdminSettings | null;
   onRefresh: () => void;
+  onBrandingUpdated?: (brandName: string, brandLogoUrl: string) => void;
+}
+
+const DEFAULT_BRAND_NAME = 'DTI MUSIC';
+
+function isValidBrandLogoUrl(url: string): boolean {
+  if (!url) return true;
+  if (url.length > 180000) return false;
+  return (
+    /^https:\/\/.+/.test(url) ||
+    /^\.\/.+/.test(url) ||
+    /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(url)
+  );
+}
+
+async function compressLogoFileToDataUrl(file: File): Promise<string> {
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Impossible de lire ce fichier image.'));
+      el.src = objectUrl;
+    });
+    const maxDim = 192;
+    const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+    const targetW = Math.max(1, Math.round((img.width || maxDim) * scale));
+    const targetH = Math.max(1, Math.round((img.height || maxDim) * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Contexte graphique indisponible.');
+    ctx.clearRect(0, 0, targetW, targetH);
+    ctx.drawImage(img, 0, 0, targetW, targetH);
+
+    const webp = canvas.toDataURL('image/webp', 0.88);
+    if (webp.startsWith('data:image/webp;base64,') && webp.length <= 160000) {
+      return webp;
+    }
+    const png = canvas.toDataURL('image/png');
+    if (png.length <= 170000) {
+      return png;
+    }
+    return canvas.toDataURL('image/jpeg', 0.84);
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
 }
 
 export function AdminPage({
@@ -50,10 +98,11 @@ export function AdminPage({
   packages,
   adminSettings,
   onRefresh,
+  onBrandingUpdated,
 }: AdminPageProps) {
   const { firebaseUser, profile, isAdmin } = useAuth();
 
-  const [tab, setTab] = useState<'overview' | 'finance' | 'payouts' | 'campaigns' | 'projects' | 'dominants' | 'editorial'>('overview');
+  const [tab, setTab] = useState<'overview' | 'branding' | 'finance' | 'payouts' | 'campaigns' | 'projects' | 'dominants' | 'editorial'>('overview');
   const [payouts, setPayouts] = useState<ArtistPayout[]>([]);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [applications, setApplications] = useState<ArtistApplication[]>([]);
@@ -95,6 +144,11 @@ export function AdminPage({
   // Payout reference inputs
   const [trxRefs, setTrxRefs] = useState<Record<string, string>>({});
 
+  // Branding config (logo & brand name next to main logo)
+  const [brandNameDraft, setBrandNameDraft] = useState(adminSettings?.brandName || DEFAULT_BRAND_NAME);
+  const [brandLogoDraft, setBrandLogoDraft] = useState(adminSettings?.brandLogoUrl || '');
+  const [savingBranding, setSavingBranding] = useState(false);
+
   // Editorial forms
   const [articleTitle, setArticleTitle] = useState('');
   const [articleSummary, setArticleSummary] = useState('');
@@ -112,6 +166,8 @@ export function AdminPage({
       setMktPct(adminSettings.marketingPct);
       setResPct(adminSettings.reservePct);
       setRemunerationActive(adminSettings.remunerationActive);
+      setBrandNameDraft(adminSettings.brandName || DEFAULT_BRAND_NAME);
+      setBrandLogoDraft(adminSettings.brandLogoUrl || '');
     }
   }, [adminSettings]);
 
@@ -215,6 +271,8 @@ export function AdminPage({
         remunerationRateNote:
           adminSettings?.remunerationRateNote ||
           'Répartition configurée par la direction DTI sur recettes réelles.',
+        brandName: clampStr(adminSettings?.brandName || DEFAULT_BRAND_NAME, 60) || DEFAULT_BRAND_NAME,
+        brandLogoUrl: adminSettings?.brandLogoUrl || '',
         updatedAt: serverTimestamp(),
       });
       await addDoc(collection(db, 'systemLogs'), {
@@ -227,6 +285,117 @@ export function AdminPage({
       onRefresh();
     } catch {
       setError('Impossible de sauvegarder la configuration.');
+    }
+  };
+
+  const handleUploadBrandLogo = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setError('');
+    if (!file.type.startsWith('image/')) {
+      setError('Veuillez choisir un fichier image (PNG, JPG ou WebP).');
+      return;
+    }
+    try {
+      const dataUrl = await compressLogoFileToDataUrl(file);
+      if (!isValidBrandLogoUrl(dataUrl)) {
+        setError('Image trop volumineuse après compression. Essayez une image plus légère.');
+        return;
+      }
+      setBrandLogoDraft(dataUrl);
+      setFeedback('Aperçu du nouveau logo chargé. Cliquez sur « Enregistrer l’identité » pour publier.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erreur lors du chargement du logo.');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleSaveBranding = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setFeedback('');
+    const cleanName = clampStr(brandNameDraft, 60);
+    const cleanLogo = brandLogoDraft.trim();
+    if (!cleanName) {
+      setError('Le nom affiché à côté du logo ne peut pas être vide.');
+      return;
+    }
+    if (!isValidBrandLogoUrl(cleanLogo)) {
+      setError('URL de logo invalide. Importez une image (PNG/JPG/WebP) ou saisissez une URL https://.');
+      return;
+    }
+
+    setSavingBranding(true);
+    try {
+      await setDoc(doc(db, 'adminSettings', 'global'), {
+        artistFundPct: adminSettings?.artistFundPct ?? artistPct,
+        communityFundPct: adminSettings?.communityFundPct ?? communityPct,
+        operationsPct: adminSettings?.operationsPct ?? opsPct,
+        marketingPct: adminSettings?.marketingPct ?? mktPct,
+        reservePct: adminSettings?.reservePct ?? resPct,
+        collectedRevenueFcfa: adminSettings?.collectedRevenueFcfa ?? 0,
+        expensesFcfa: adminSettings?.expensesFcfa ?? 0,
+        artistFundPoolFcfa: adminSettings?.artistFundPoolFcfa ?? 0,
+        reservePoolFcfa: adminSettings?.reservePoolFcfa ?? 0,
+        remunerationActive: adminSettings?.remunerationActive ?? remunerationActive,
+        minPayoutFcfa: adminSettings?.minPayoutFcfa ?? 1000,
+        remunerationRateNote:
+          adminSettings?.remunerationRateNote ||
+          'Répartition configurée par la direction DTI sur recettes réelles.',
+        brandName: cleanName,
+        brandLogoUrl: cleanLogo,
+        updatedAt: serverTimestamp(),
+      });
+      await addDoc(collection(db, 'systemLogs'), {
+        actorId: firebaseUser.uid,
+        action: 'UPDATE_BRANDING',
+        details: `Nom: ${cleanName} · Logo personnalisé: ${cleanLogo ? 'oui' : 'défaut'}`,
+        createdAt: serverTimestamp(),
+      });
+      onBrandingUpdated?.(cleanName, cleanLogo);
+      setFeedback(`Identité enregistrée : « ${cleanName} » est maintenant visible partout sur la plateforme.`);
+      onRefresh();
+    } catch {
+      setError('Impossible de sauvegarder le logo et le nom. Vérifiez que votre compte admin est bien vérifié.');
+    } finally {
+      setSavingBranding(false);
+    }
+  };
+
+  const handleResetBranding = async () => {
+    setBrandNameDraft(DEFAULT_BRAND_NAME);
+    setBrandLogoDraft('');
+    setError('');
+    setFeedback('');
+    setSavingBranding(true);
+    try {
+      await setDoc(doc(db, 'adminSettings', 'global'), {
+        artistFundPct: adminSettings?.artistFundPct ?? artistPct,
+        communityFundPct: adminSettings?.communityFundPct ?? communityPct,
+        operationsPct: adminSettings?.operationsPct ?? opsPct,
+        marketingPct: adminSettings?.marketingPct ?? mktPct,
+        reservePct: adminSettings?.reservePct ?? resPct,
+        collectedRevenueFcfa: adminSettings?.collectedRevenueFcfa ?? 0,
+        expensesFcfa: adminSettings?.expensesFcfa ?? 0,
+        artistFundPoolFcfa: adminSettings?.artistFundPoolFcfa ?? 0,
+        reservePoolFcfa: adminSettings?.reservePoolFcfa ?? 0,
+        remunerationActive: adminSettings?.remunerationActive ?? remunerationActive,
+        minPayoutFcfa: adminSettings?.minPayoutFcfa ?? 1000,
+        remunerationRateNote:
+          adminSettings?.remunerationRateNote ||
+          'Répartition configurée par la direction DTI sur recettes réelles.',
+        brandName: DEFAULT_BRAND_NAME,
+        brandLogoUrl: '',
+        updatedAt: serverTimestamp(),
+      });
+      onBrandingUpdated?.(DEFAULT_BRAND_NAME, '');
+      setFeedback('Logo et nom réinitialisés par défaut (DTI MUSIC).');
+      onRefresh();
+    } catch {
+      setError('Impossible de réinitialiser l’identité.');
+    } finally {
+      setSavingBranding(false);
     }
   };
 
@@ -267,6 +436,11 @@ export function AdminPage({
         reservePoolFcfa: currentReserve + addedReserveShare,
         remunerationActive,
         minPayoutFcfa: adminSettings?.minPayoutFcfa ?? 1000,
+        remunerationRateNote:
+          adminSettings?.remunerationRateNote ||
+          'Répartition configurée par la direction DTI sur recettes réelles.',
+        brandName: clampStr(adminSettings?.brandName || DEFAULT_BRAND_NAME, 60) || DEFAULT_BRAND_NAME,
+        brandLogoUrl: adminSettings?.brandLogoUrl || '',
         updatedAt: serverTimestamp(),
       });
 
@@ -597,6 +771,7 @@ export function AdminPage({
       <div className="flex items-center gap-1 p-1 bg-[var(--bg-surface)] rounded-xl border border-[var(--border-subtle)] overflow-x-auto max-w-full min-w-0">
         {[
           { id: 'overview', label: 'Vue générale' },
+          { id: 'branding', label: 'Logo & Nom' },
           { id: 'finance', label: 'Fonds Artistes & Recettes' },
           { id: 'payouts', label: `Retraits Wave (${payouts.filter((p) => p.status === 'PENDING').length})` },
           { id: 'campaigns', label: `Campagnes (${campaigns.length})` },
@@ -673,6 +848,161 @@ export function AdminPage({
                 </tbody>
               </table>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* BRANDING: LOGO, NAME & KEYBOARD SHORTCUT */}
+      {tab === 'branding' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <form
+            onSubmit={handleSaveBranding}
+            className="lg:col-span-7 p-6 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-5"
+          >
+            <div>
+              <h2 className="text-lg font-bold text-[var(--text-primary)] flex items-center gap-2">
+                <ImageIcon className="w-5 h-5 text-[var(--accent-text)]" />
+                Logo principal & nom de la plateforme
+              </h2>
+              <p className="text-xs text-[var(--text-muted)] mt-1">
+                Modifiez le logo et le texte affiché à côté (actuellement « {adminSettings?.brandName || DEFAULT_BRAND_NAME} »). Les changements s’appliquent immédiatement à l’en-tête pour tous les visiteurs.
+              </p>
+            </div>
+
+            <div className="p-4 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)] flex items-center justify-between gap-4">
+              <div className="flex items-center gap-3 min-w-0">
+                <img
+                  src={brandLogoDraft.trim() || `${import.meta.env.BASE_URL}icon.svg`}
+                  alt="Aperçu du logo"
+                  className="w-11 h-11 rounded-xl object-cover shrink-0 border border-[var(--border-subtle)] bg-[#09090D]"
+                />
+                <div className="min-w-0">
+                  <p className="text-[11px] text-[var(--text-muted)]">Aperçu en direct</p>
+                  <p className="text-lg font-display font-bold tracking-tight text-[var(--text-primary)] truncate">
+                    {brandNameDraft.trim() || DEFAULT_BRAND_NAME}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleResetBranding}
+                disabled={savingBranding}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[var(--bg-subtle)] hover:bg-[var(--bg-subtle-hover)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-primary)] whitespace-nowrap shrink-0"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Par défaut
+              </button>
+            </div>
+
+            <div>
+              <label htmlFor="dti-brand-name" className="block text-xs font-medium text-[var(--text-primary)] mb-1.5">
+                Nom affiché à côté du logo *
+              </label>
+              <input
+                id="dti-brand-name"
+                type="text"
+                required
+                maxLength={60}
+                value={brandNameDraft}
+                onChange={(e) => setBrandNameDraft(e.target.value)}
+                placeholder="Ex : DTI MUSIC"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
+              />
+            </div>
+
+            <div className="space-y-2.5">
+              <label className="block text-xs font-medium text-[var(--text-primary)]">
+                Image du logo principal
+              </label>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--bg-subtle)] hover:bg-[var(--bg-subtle-hover)] border border-[var(--border-subtle)] text-xs font-semibold text-[var(--text-primary)] cursor-pointer transition-colors">
+                  <Upload className="w-4 h-4 text-[var(--accent-text)]" />
+                  Importer depuis mon appareil
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    onChange={handleUploadBrandLogo}
+                    className="hidden"
+                  />
+                </label>
+                {brandLogoDraft && (
+                  <button
+                    type="button"
+                    onClick={() => setBrandLogoDraft('')}
+                    className="px-3 py-2 rounded-xl text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                  >
+                    Retirer l’image
+                  </button>
+                )}
+              </div>
+              <input
+                type="text"
+                value={brandLogoDraft.startsWith('data:') ? '' : brandLogoDraft}
+                onChange={(e) => setBrandLogoDraft(e.target.value)}
+                placeholder="Ou collez une URL d’image https://..."
+                className="w-full px-3.5 py-2 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
+              />
+              {brandLogoDraft.startsWith('data:') && (
+                <p className="text-[11px] text-emerald-700 dark:text-emerald-400">
+                  Image locale prête ({Math.round(brandLogoDraft.length / 1024)} Ko — optimisée pour le web et GitHub Pages).
+                </p>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <button
+                type="submit"
+                disabled={savingBranding}
+                className="px-5 py-2.5 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-xs font-semibold text-white disabled:opacity-60"
+              >
+                {savingBranding ? 'Enregistrement...' : 'Enregistrer l’identité'}
+              </button>
+            </div>
+          </form>
+
+          <div className="lg:col-span-5 p-6 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-4">
+            <h2 className="text-lg font-bold text-[var(--text-primary)] flex items-center gap-2">
+              <Keyboard className="w-5 h-5 text-[var(--accent-text)]" />
+              Raccourci clavier Console Admin
+            </h2>
+            <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+              Ouvrez directement cet espace d’administration depuis n’importe quelle page de la plateforme sans passer par les menus.
+            </p>
+            <div className="space-y-3 pt-1">
+              <div className="p-3.5 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)] flex items-center justify-between gap-3">
+                <span className="text-xs text-[var(--text-muted)]">Windows / Linux</span>
+                <span className="inline-flex items-center gap-1 font-mono text-xs text-[var(--text-primary)]">
+                  <kbd className="px-2 py-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)]">Ctrl</kbd>
+                  <span>+</span>
+                  <kbd className="px-2 py-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)]">Maj</kbd>
+                  <span>+</span>
+                  <kbd className="px-2 py-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)]">A</kbd>
+                </span>
+              </div>
+              <div className="p-3.5 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)] flex items-center justify-between gap-3">
+                <span className="text-xs text-[var(--text-muted)]">Mac</span>
+                <span className="inline-flex items-center gap-1 font-mono text-xs text-[var(--text-primary)]">
+                  <kbd className="px-2 py-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)]">⌘</kbd>
+                  <span>+</span>
+                  <kbd className="px-2 py-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)]">Maj</kbd>
+                  <span>+</span>
+                  <kbd className="px-2 py-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)]">A</kbd>
+                </span>
+              </div>
+              <div className="p-3.5 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)] flex items-center justify-between gap-3">
+                <span className="text-xs text-[var(--text-muted)]">Alternative rapide</span>
+                <span className="inline-flex items-center gap-1 font-mono text-xs text-[var(--text-primary)]">
+                  <kbd className="px-2 py-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)]">Alt</kbd>
+                  <span>+</span>
+                  <kbd className="px-2 py-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)]">Maj</kbd>
+                  <span>+</span>
+                  <kbd className="px-2 py-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)]">A</kbd>
+                </span>
+              </div>
+            </div>
+            <p className="text-[11px] text-[var(--text-muted)]">
+              Le raccourci est automatiquement désactivé lorsque vous tapez dans un champ texte ou formulaire.
+            </p>
           </div>
         </div>
       )}

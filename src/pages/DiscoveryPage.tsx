@@ -1,10 +1,14 @@
 import React, { useMemo, useState } from 'react';
 import { addDoc, collection, doc, serverTimestamp, updateDoc } from 'firebase/firestore';
-import { ExternalLink, Headphones, Link2, ListMusic, Pause, Play, Plus, Search, Upload, Users, Video, X } from 'lucide-react';
+import { Check, CheckCircle2, ExternalLink, Headphones, Link2, ListMusic, Pause, Play, Plus, Search, Share2, Upload, Users, Video } from 'lucide-react';
+import { LaunchViewCampaignModal } from '../components/LaunchViewCampaignModal';
+import { WatchableYoutubeItem, YoutubeWatchModal } from '../components/YoutubeWatchModal';
 import { useAuth } from '../contexts/AuthContext';
 import { usePlayer } from '../contexts/PlayerContext';
 import { resolveAssetUrl, STUDIO_ASSETS } from '../lib/assets';
 import { clampStr, db, formatDateFr } from '../lib/firebase';
+import { extractYoutubeVideoId, getYoutubeThumbnailUrl } from '../lib/youtube';
+import { WatchCompletionResult } from '../lib/viewCampaigns';
 import {
   Campaign,
   ExternalMedia,
@@ -13,6 +17,7 @@ import {
   Playlist,
   Track,
   UserPublic,
+  VideoViewCampaign,
 } from '../types/dti';
 
 interface DiscoveryPageProps {
@@ -22,6 +27,12 @@ interface DiscoveryPageProps {
   artists: UserPublic[];
   activeCampaigns: Campaign[];
   loading: boolean;
+  brandName?: string;
+  viewPointsBalance: number;
+  activeViewCampaigns: VideoViewCampaign[];
+  myViewCampaigns: VideoViewCampaign[];
+  onViewCampaignCreated: (campaign: VideoViewCampaign, newBalance: number) => void;
+  onViewRewarded: (campaignId: string | undefined, result: WatchCompletionResult) => void;
   onSelectTrack: (track: Track) => void;
   onSelectArtist: (uid: string) => void;
   onOpenPublish: () => void;
@@ -36,6 +47,12 @@ export function DiscoveryPage({
   artists,
   activeCampaigns,
   loading,
+  brandName = 'DTI MUSIC',
+  viewPointsBalance,
+  activeViewCampaigns,
+  myViewCampaigns,
+  onViewCampaignCreated,
+  onViewRewarded,
   onSelectTrack,
   onSelectArtist,
   onOpenPublish,
@@ -47,11 +64,55 @@ export function DiscoveryPage({
 
   const [selectedGenre, setSelectedGenre] = useState<string>('Tous');
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeYoutubeEmbed, setActiveYoutubeEmbed] = useState<ExternalMedia | null>(null);
+  const [activeWatchItem, setActiveWatchItem] = useState<WatchableYoutubeItem | null>(null);
+  const [launchCampaignOpen, setLaunchCampaignOpen] = useState(false);
+  const [copiedClipId, setCopiedClipId] = useState<string | null>(null);
   const [showNewPlaylist, setShowNewPlaylist] = useState(false);
   const [playlistTitle, setPlaylistTitle] = useState('');
   const [playlistDesc, setPlaylistDesc] = useState('');
   const [playlistKind, setPlaylistKind] = useState<'PERSONAL' | 'PUBLIC'>('PUBLIC');
+
+  const combinedClips = useMemo<ExternalMedia[]>(() => {
+    const seenYtIds = new Set<string>();
+    const list: ExternalMedia[] = [];
+
+    for (const m of externalMedia) {
+      const ytId = m.platform === 'YOUTUBE' ? m.externalId || extractYoutubeVideoId(m.originalUrl) : null;
+      if (ytId) {
+        if (seenYtIds.has(ytId)) continue;
+        seenYtIds.add(ytId);
+        list.push({
+          ...m,
+          externalId: ytId,
+          thumbnailUrl: getYoutubeThumbnailUrl(ytId, m.thumbnailUrl),
+        });
+      } else {
+        list.push(m);
+      }
+    }
+
+    for (const t of tracks) {
+      const ytId = extractYoutubeVideoId(t.externalUrl);
+      if (ytId && !seenYtIds.has(ytId)) {
+        seenYtIds.add(ytId);
+        list.push({
+          id: `track-yt-${t.id}`,
+          artistId: t.artistId,
+          artistName: t.artistName,
+          platform: 'YOUTUBE',
+          originalUrl: t.externalUrl || `https://www.youtube.com/watch?v=${ytId}`,
+          externalId: ytId,
+          title: t.title,
+          channelName: t.artistName,
+          thumbnailUrl: getYoutubeThumbnailUrl(ytId),
+          contentType: 'Clip',
+          createdAt: t.createdAt,
+        });
+      }
+    }
+
+    return list;
+  }, [externalMedia, tracks]);
 
   const filteredTracks = useMemo(() => {
     return tracks.filter((t) => {
@@ -129,7 +190,7 @@ export function DiscoveryPage({
           <div className="lg:col-span-7 p-6 sm:p-10 flex flex-col justify-between space-y-6">
             <div className="space-y-3">
               <p className="text-xs font-medium text-[var(--accent-text)]">
-                Dominant Technologie Innovation · DTI MUSIC
+                Dominant Technologie Innovation · {brandName}
               </p>
               <h1 className="text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-[var(--text-primary)] leading-[1.1]">
                 Découvrez, créez et propulsez la musique indépendante.
@@ -154,7 +215,7 @@ export function DiscoveryPage({
                 className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[var(--bg-subtle)] hover:bg-[var(--bg-subtle-hover)] border border-[var(--border-subtle)] text-[var(--text-primary)] text-sm font-medium transition-colors whitespace-nowrap shrink-0"
               >
                 <Link2 className="w-4 h-4 text-[var(--accent-text)]" />
-                Importer un lien YouTube
+                Partager un lien YouTube
               </button>
             </div>
           </div>
@@ -169,6 +230,372 @@ export function DiscoveryPage({
             <div className="absolute inset-0 bg-gradient-to-t from-[var(--bg-surface)]/90 via-transparent to-transparent lg:bg-gradient-to-r lg:from-[var(--bg-surface)] lg:via-transparent lg:to-transparent" />
           </div>
         </div>
+      </section>
+
+      {/* Newly Registered Artists — Les Dominants */}
+      <section className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-bold text-[var(--text-primary)] flex items-center gap-2">
+              <Users className="w-5 h-5 text-[var(--accent-text)]" />
+              Nouveaux artistes — Les Dominants
+            </h2>
+            <p className="text-xs text-[var(--text-muted)] mt-0.5">
+              Découvrez les derniers talents inscrits sur la plateforme et donnez-leur de la force
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => (firebaseUser ? onOpenImport() : setAuthModalOpen(true))}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--accent-soft)] hover:bg-[var(--accent)] border border-[var(--accent-border)] text-xs font-semibold text-[var(--accent-text)] hover:text-white transition-colors whitespace-nowrap shrink-0"
+          >
+            <Video className="w-3.5 h-3.5" />
+            Ajouter mon clip YouTube
+          </button>
+        </div>
+
+        {loading ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {[1, 2, 3, 4].map((n) => (
+              <div key={n} className="h-24 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-faint)] animate-pulse" />
+            ))}
+          </div>
+        ) : artists.length === 0 ? (
+          <div className="p-6 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-center text-xs text-[var(--text-muted)]">
+            Aucun artiste inscrit pour l’instant. Créez votre compte pour apparaître ici !
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {artists.slice(0, 8).map((artist, idx) => (
+              <button
+                key={artist.uid}
+                type="button"
+                onClick={() => onSelectArtist(artist.uid)}
+                className="text-left p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--accent)] transition-colors flex items-center gap-3.5 min-w-0"
+              >
+                <div className="w-12 h-12 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] overflow-hidden shrink-0 flex items-center justify-center text-sm font-bold text-[var(--accent-text)]">
+                  {artist.photoURL ? (
+                    <img src={artist.photoURL} alt={artist.displayName} referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+                  ) : (
+                    (artist.stageName || artist.displayName).slice(0, 2).toUpperCase()
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <h3 className="text-sm font-semibold text-[var(--text-primary)] truncate">
+                      {artist.stageName || artist.displayName}
+                    </h3>
+                    {idx < 3 && (
+                      <span className="px-1.5 py-0.5 rounded bg-[var(--accent-soft)] text-[var(--accent-text)] text-[10px] font-semibold shrink-0">
+                        Nouveau
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-[var(--text-muted)] truncate">
+                    {artist.profession || artist.accountType} · {artist.country}
+                  </p>
+                  <p className="text-[11px] text-[var(--text-muted)] mt-0.5 truncate">
+                    <span className="text-[var(--accent-text)] font-mono tabular-nums">{artist.followersCount}</span> abonnés · {formatDateFr(artist.createdAt)}
+                  </p>
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Clips & Vidéos YouTube + Automated View Campaigns */}
+      <section id="clips-youtube" className="space-y-5 scroll-mt-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-bold text-[var(--text-primary)] flex items-center gap-2">
+              <Video className="w-5 h-5 text-[var(--accent-text)]" />
+              Clips & Vidéos YouTube ({combinedClips.length})
+            </h2>
+            <p className="text-xs text-[var(--text-muted)] mt-0.5">
+              Regardez un clip pendant 40s (ou jusqu’à la fin) pour gagner automatiquement +1 point de visionnage et propulser vos propres clips
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => (firebaseUser ? setLaunchCampaignOpen(true) : setAuthModalOpen(true))}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-xs font-semibold text-white whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Lancer une campagne
+            </button>
+            <button
+              type="button"
+              onClick={() => (firebaseUser ? onOpenImport() : setAuthModalOpen(true))}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--bg-subtle)] hover:bg-[var(--bg-subtle-hover)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-primary)] whitespace-nowrap shrink-0"
+            >
+              <Link2 className="w-3.5 h-3.5" />
+              Ajouter mon clip
+            </button>
+          </div>
+        </div>
+
+        {/* Active View-Exchange Campaigns */}
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+              Campagnes de visionnage actives ({activeViewCampaigns.length})
+            </h3>
+            <span className="text-[11px] text-[var(--text-muted)]">
+              Chaque campagne disparaît automatiquement dès que son objectif de vues est atteint
+            </span>
+          </div>
+
+          {activeViewCampaigns.length === 0 ? (
+            <div className="p-4 rounded-2xl bg-[var(--bg-surface)] border border-dashed border-[var(--border-subtle)] text-xs text-[var(--text-muted)] flex flex-wrap items-center justify-between gap-3">
+              <span>
+                Aucune campagne active pour le moment. Regardez un clip ci-dessous (40s) pour gagner des points et lancer la vôtre !
+              </span>
+              {firebaseUser && viewPointsBalance > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setLaunchCampaignOpen(true)}
+                  className="px-3 py-1.5 rounded-lg bg-[var(--accent)] text-white text-xs font-semibold shrink-0"
+                >
+                  Utiliser mes {viewPointsBalance} pt{viewPointsBalance > 1 ? 's' : ''}
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {activeViewCampaigns.map((camp) => {
+                const thumb = getYoutubeThumbnailUrl(camp.youtubeId, camp.thumbnailUrl);
+                const pct = Math.min(100, Math.round((camp.completedViews / Math.max(1, camp.targetViews)) * 100));
+                const remaining = Math.max(0, camp.targetViews - camp.completedViews);
+                const isOwn = firebaseUser?.uid === camp.artistId;
+                return (
+                  <div
+                    key={camp.id}
+                    className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--accent-border)] overflow-hidden flex flex-col"
+                  >
+                    <div className="relative aspect-video bg-[var(--bg-elevated)]">
+                      <img
+                        src={thumb}
+                        alt={camp.title}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setActiveWatchItem({
+                            id: `camp-${camp.id}`,
+                            youtubeId: camp.youtubeId,
+                            title: camp.title,
+                            artistId: camp.artistId,
+                            artistName: camp.artistName,
+                            originalUrl: camp.originalUrl,
+                            campaignId: camp.id,
+                            completedViews: camp.completedViews,
+                            targetViews: camp.targetViews,
+                          })
+                        }
+                        className="absolute inset-0 flex items-center justify-center"
+                        aria-label={`Regarder la campagne ${camp.title}`}
+                      >
+                        <span className="px-4 py-2 rounded-full bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-xs font-semibold text-white inline-flex items-center gap-1.5 shadow-lg transition-transform active:scale-95">
+                          <Play className="w-3.5 h-3.5" />
+                          {isOwn ? 'Voir ma campagne' : 'Regarder (+1 pt)'}
+                        </span>
+                      </button>
+                      <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded bg-black/75 border border-white/15 text-[10px] font-mono tabular-nums text-white">
+                        Encore {remaining} vue{remaining > 1 ? 's' : ''}
+                      </span>
+                    </div>
+                    <div className="p-3.5 space-y-2">
+                      <div>
+                        <h4 className="text-sm font-semibold text-[var(--text-primary)] line-clamp-1">{camp.title}</h4>
+                        <button
+                          type="button"
+                          onClick={() => onSelectArtist(camp.artistId)}
+                          className="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                        >
+                          {camp.artistName}
+                        </button>
+                      </div>
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between text-[11px] font-mono tabular-nums">
+                          <span className="text-[var(--accent-text)] font-semibold">
+                            {camp.completedViews} / {camp.targetViews} vues
+                          </span>
+                          <span className="text-[var(--text-muted)]">{pct}%</span>
+                        </div>
+                        <div className="h-1.5 rounded-full bg-[var(--bg-subtle)] overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-[var(--accent)] transition-all duration-300"
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Creator's own campaign history */}
+          {firebaseUser && myViewCampaigns.length > 0 && (
+            <div className="p-3.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-2">
+              <p className="text-[11px] font-semibold text-[var(--text-muted)] uppercase tracking-wide">
+                Mes campagnes de visionnage ({myViewCampaigns.length})
+              </p>
+              <div className="divide-y divide-[var(--border-faint)]">
+                {myViewCampaigns.slice(0, 5).map((mc) => (
+                  <div key={mc.id} className="py-2 first:pt-0 last:pb-0 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-medium text-[var(--text-primary)] truncate min-w-0 flex-1">{mc.title}</span>
+                    <div className="flex items-center gap-2.5 shrink-0 font-mono tabular-nums">
+                      <span className="text-[var(--text-muted)]">
+                        {mc.completedViews}/{mc.targetViews} vues
+                      </span>
+                      {mc.status === 'COMPLETED' || mc.completedViews >= mc.targetViews ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-sans text-[10px] font-semibold">
+                          <CheckCircle2 className="w-3 h-3" /> Terminée
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded bg-[var(--accent-soft)] text-[var(--accent-text)] font-sans text-[10px] font-semibold">
+                          En cours
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* All Shared Artist Clips */}
+        {combinedClips.length === 0 ? (
+          <div className="p-6 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-center space-y-2">
+            <p className="text-xs text-[var(--text-muted)]">
+              Aucun clip YouTube partagé pour l’instant. Collez le lien de votre musique YouTube pour qu’elle s’affiche et se lance ici !
+            </p>
+            <button
+              type="button"
+              onClick={() => (firebaseUser ? onOpenImport() : setAuthModalOpen(true))}
+              className="px-4 py-2 rounded-xl bg-[var(--accent-soft)] hover:bg-[var(--accent)] border border-[var(--accent-border)] text-xs font-semibold text-[var(--accent-text)] hover:text-white transition-colors"
+            >
+              Partager un clip YouTube
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {combinedClips.map((media) => {
+              const ytId = media.platform === 'YOUTUBE' ? media.externalId || extractYoutubeVideoId(media.originalUrl) : null;
+              const thumb = ytId ? getYoutubeThumbnailUrl(ytId, media.thumbnailUrl) : media.thumbnailUrl;
+              const isOwn = firebaseUser?.uid === media.artistId;
+              return (
+                <div
+                  key={media.id}
+                  className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] overflow-hidden flex flex-col"
+                >
+                  <div className="relative aspect-video bg-[var(--bg-elevated)]">
+                    {thumb ? (
+                      <img
+                        src={thumb}
+                        alt={media.title}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center text-xs text-[var(--text-muted)]">
+                        {media.platform}
+                      </div>
+                    )}
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent" />
+                    {ytId ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setActiveWatchItem({
+                            id: media.id,
+                            youtubeId: ytId,
+                            title: media.title,
+                            artistId: media.artistId,
+                            artistName: media.artistName,
+                            originalUrl: media.originalUrl,
+                          })
+                        }
+                        className="absolute inset-0 flex items-center justify-center"
+                        aria-label={`Regarder le clip ${media.title}`}
+                      >
+                        <span className="px-4 py-2 rounded-full bg-black/80 border border-white/20 text-xs font-semibold text-white inline-flex items-center gap-1.5 hover:bg-[var(--accent)] transition-colors">
+                          <Play className="w-3.5 h-3.5" /> {isOwn ? 'Regarder le clip' : 'Regarder (+1 pt)'}
+                        </span>
+                      </button>
+                    ) : (
+                      <a
+                        href={media.originalUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="absolute inset-0 flex items-center justify-center"
+                      >
+                        <span className="px-4 py-2 rounded-full bg-black/80 border border-white/20 text-xs font-semibold text-white inline-flex items-center gap-1.5 hover:bg-[var(--accent)] transition-colors">
+                          <ExternalLink className="w-3.5 h-3.5" /> Ouvrir
+                        </span>
+                      </a>
+                    )}
+                  </div>
+                  <div className="p-4 space-y-1.5 flex-1 flex flex-col justify-between">
+                    <div>
+                      <p className="text-[11px] text-[var(--accent-text)]">
+                        Clip {media.platform} · {media.contentType}
+                      </p>
+                      <h3 className="text-sm font-semibold text-[var(--text-primary)] line-clamp-1 mt-0.5">{media.title}</h3>
+                      <button
+                        type="button"
+                        onClick={() => onSelectArtist(media.artistId)}
+                        className="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      >
+                        {media.artistName}
+                      </button>
+                    </div>
+                    <div className="pt-2 border-t border-[var(--border-faint)] flex items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
+                      <span>{formatDateFr(media.createdAt)}</span>
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void navigator.clipboard?.writeText(media.originalUrl);
+                            setCopiedClipId(media.id);
+                            window.setTimeout(() => setCopiedClipId((prev) => (prev === media.id ? null : prev)), 2000);
+                          }}
+                          className="inline-flex items-center gap-1 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                        >
+                          {copiedClipId === media.id ? (
+                            <>
+                              <Check className="w-3 h-3 text-emerald-500" /> Copié
+                            </>
+                          ) : (
+                            <>
+                              <Share2 className="w-3 h-3" /> Partager
+                            </>
+                          )}
+                        </button>
+                        <a
+                          href={media.originalUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-[var(--accent-text)] hover:underline"
+                        >
+                          YouTube <ExternalLink className="w-3 h-3" />
+                        </a>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       {/* Sponsored Internal Campaigns */}
@@ -436,112 +863,20 @@ export function DiscoveryPage({
         )}
       </section>
 
-      {/* External Clips */}
-      <section className="space-y-4">
-        <div className="flex items-center justify-between gap-4">
-          <div>
-            <h2 className="text-xl font-bold text-[var(--text-primary)]">Clips & Liens Externes Partagés</h2>
-            <p className="text-xs text-[var(--text-muted)] mt-0.5">
-              Contenus externes officiels (YouTube, SoundCloud, Audiomack) — aucune écoute externe n’est assimilée à une écoute interne
-            </p>
+      {/* All Artists Directory (if more than 8) */}
+      {artists.length > 8 && (
+        <section className="space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-xl font-bold text-[var(--text-primary)]">Tous les créateurs & artistes</h2>
+              <p className="text-xs text-[var(--text-muted)] mt-0.5">
+                {artists.length} membres actifs sur {brandName}
+              </p>
+            </div>
+            <Users className="w-5 h-5 text-[var(--accent-text)]" />
           </div>
-          <button
-            type="button"
-            onClick={() => (firebaseUser ? onOpenImport() : setAuthModalOpen(true))}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--bg-subtle)] hover:bg-[var(--bg-subtle-hover)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-primary)] whitespace-nowrap shrink-0"
-          >
-            <Video className="w-4 h-4 text-[var(--accent-text)]" />
-            Importer un clip
-          </button>
-        </div>
-
-        {externalMedia.length === 0 ? (
-          <div className="p-6 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-center text-xs text-[var(--text-muted)]">
-            Aucun clip externe importé pour l’instant. Collez un lien YouTube officiel pour l’afficher sur votre profil et dans la découverte.
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {externalMedia.map((media) => (
-              <div
-                key={media.id}
-                className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] overflow-hidden flex flex-col"
-              >
-                <div className="relative aspect-video bg-[var(--bg-elevated)]">
-                  {media.thumbnailUrl ? (
-                    <img
-                      src={media.thumbnailUrl}
-                      alt={media.title}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center text-xs text-[var(--text-muted)]">
-                      {media.platform}
-                    </div>
-                  )}
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent" />
-                  {media.platform === 'YOUTUBE' && media.externalId && (
-                    <button
-                      type="button"
-                      onClick={() => setActiveYoutubeEmbed(media)}
-                      className="absolute inset-0 flex items-center justify-center"
-                      aria-label={`Lire le clip externe ${media.title}`}
-                    >
-                      <span className="px-4 py-2 rounded-full bg-black/80 border border-white/20 text-xs font-semibold text-white inline-flex items-center gap-1.5 hover:bg-[var(--accent)] transition-colors">
-                        <Play className="w-3.5 h-3.5" /> Lecteur YouTube officiel
-                      </span>
-                    </button>
-                  )}
-                </div>
-                <div className="p-4 space-y-1.5 flex-1 flex flex-col justify-between">
-                  <div>
-                    <p className="text-[11px] text-[var(--accent-text)]">
-                      Contenu externe · {media.platform} · {media.contentType}
-                    </p>
-                    <h3 className="text-sm font-semibold text-[var(--text-primary)] line-clamp-1 mt-0.5">{media.title}</h3>
-                    <button
-                      type="button"
-                      onClick={() => onSelectArtist(media.artistId)}
-                      className="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                    >
-                      {media.artistName}
-                    </button>
-                  </div>
-                  <div className="pt-2 border-t border-[var(--border-faint)] flex items-center justify-between text-[11px] text-[var(--text-muted)]">
-                    <span>{formatDateFr(media.createdAt)}</span>
-                    <a
-                      href={media.originalUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-[var(--accent-text)] hover:underline"
-                    >
-                      Ouvrir <ExternalLink className="w-3 h-3" />
-                    </a>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
-
-      {/* Emerging Artists Directory */}
-      <section className="space-y-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <h2 className="text-xl font-bold text-[var(--text-primary)]">Artistes & Créateurs DTI</h2>
-            <p className="text-xs text-[var(--text-muted)] mt-0.5">
-              Rappeurs, chanteurs, beatmakers, producteurs et professionnels inscrits
-            </p>
-          </div>
-          <Users className="w-5 h-5 text-[var(--accent-text)]" />
-        </div>
-
-        {artists.length === 0 ? (
-          <p className="text-xs text-[var(--text-muted)]">Inscrivez-vous pour apparaître dans l’annuaire des talents DTI.</p>
-        ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {artists.slice(0, 8).map((artist) => (
+            {artists.slice(8, 20).map((artist) => (
               <button
                 key={artist.uid}
                 type="button"
@@ -569,39 +904,24 @@ export function DiscoveryPage({
               </button>
             ))}
           </div>
-        )}
-      </section>
-
-      {/* Official YouTube Embed Modal */}
-      {activeYoutubeEmbed && activeYoutubeEmbed.externalId && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-          <div className="w-full max-w-3xl max-h-[90dvh] overflow-y-auto bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl overflow-hidden">
-            <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3 border-b border-[var(--border-subtle)]">
-              <div className="min-w-0">
-                <p className="text-[11px] text-[var(--accent-text)] truncate">Contenu externe YouTube intégré officiellement</p>
-                <h3 className="text-sm font-semibold text-[var(--text-primary)] truncate">{activeYoutubeEmbed.title}</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setActiveYoutubeEmbed(null)}
-                aria-label="Fermer"
-                className="min-w-[40px] min-h-[40px] flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] rounded-lg shrink-0"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="aspect-video bg-black">
-              <iframe
-                src={`https://www.youtube.com/embed/${encodeURIComponent(activeYoutubeEmbed.externalId)}?autoplay=1`}
-                title={activeYoutubeEmbed.title}
-                className="w-full h-full"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                allowFullScreen
-              />
-            </div>
-          </div>
-        </div>
+        </section>
       )}
+
+      <YoutubeWatchModal
+        item={activeWatchItem}
+        onClose={() => setActiveWatchItem(null)}
+        onSelectArtist={onSelectArtist}
+        onRewarded={(watchItem, result) => {
+          onViewRewarded(watchItem.campaignId, result);
+        }}
+      />
+
+      <LaunchViewCampaignModal
+        open={launchCampaignOpen}
+        viewPointsBalance={viewPointsBalance}
+        onClose={() => setLaunchCampaignOpen(false)}
+        onCreated={onViewCampaignCreated}
+      />
     </div>
   );
 }

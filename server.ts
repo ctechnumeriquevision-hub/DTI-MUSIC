@@ -47,9 +47,13 @@ function parseAndValidateExternalUrl(rawUrl: unknown): {
     return { valid: false, error: 'La longueur de l’URL doit être comprise entre 10 et 500 caractères.' };
   }
 
+  const normalized = /^https?:\/\//i.test(trimmed)
+    ? trimmed.replace(/^http:\/\//i, 'https://')
+    : `https://${trimmed}`;
+
   let parsed: URL;
   try {
-    parsed = new URL(trimmed);
+    parsed = new URL(normalized);
   } catch {
     return { valid: false, error: 'Format d’URL invalide.' };
   }
@@ -76,7 +80,7 @@ function parseAndValidateExternalUrl(rawUrl: unknown): {
     } else if (parsed.pathname === '/watch') {
       videoId = parsed.searchParams.get('v') || '';
     } else {
-      const match = parsed.pathname.match(/^\/(?:shorts|embed|live)\/([a-zA-Z0-9_-]{11})/);
+      const match = parsed.pathname.match(/^\/(?:shorts|embed|live|v)\/([a-zA-Z0-9_-]{11})/);
       if (match) videoId = match[1];
     }
 
@@ -244,11 +248,22 @@ async function startServer() {
           }
         }
 
-        // Official YouTube oEmbed fallback when YOUTUBE_API_KEY is not configured
+        // Official YouTube oEmbed with clean fallback so newly uploaded/unlisted videos can still be added
         const oembedUrl = `https://www.youtube.com/oembed?url=${encodeURIComponent(canonicalWatchUrl)}&format=json`;
-        const oembedResp = await fetch(oembedUrl, { signal: AbortSignal.timeout(6000) });
-        if (!oembedResp.ok) {
-          res.status(404).json({ error: 'Vidéo YouTube introuvable ou intégration désactivée par le créateur.' });
+        const oembedResp = await fetch(oembedUrl, { signal: AbortSignal.timeout(6000) }).catch(() => null);
+        if (!oembedResp || !oembedResp.ok) {
+          res.json({
+            platform: 'YOUTUBE',
+            externalId: youtubeVideoId,
+            originalUrl: canonicalWatchUrl,
+            title: 'Clip YouTube',
+            channelName: 'YouTube',
+            thumbnailUrl: `https://i.ytimg.com/vi/${youtubeVideoId}/hqdefault.jpg`,
+            description: '',
+            publishedAt: '',
+            contentType: url.pathname.includes('/shorts/') ? 'Short' : 'Clip',
+            apiSource: 'youtube_fallback',
+          });
           return;
         }
         const oembedData = (await oembedResp.json()) as {
@@ -260,7 +275,7 @@ async function startServer() {
           platform: 'YOUTUBE',
           externalId: youtubeVideoId,
           originalUrl: canonicalWatchUrl,
-          title: oembedData.title || 'Vidéo YouTube',
+          title: oembedData.title || 'Clip YouTube',
           channelName: oembedData.author_name || 'Chaîne YouTube',
           thumbnailUrl: oembedData.thumbnail_url || `https://i.ytimg.com/vi/${youtubeVideoId}/hqdefault.jpg`,
           description: '',

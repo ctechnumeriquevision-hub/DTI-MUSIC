@@ -4,6 +4,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  limit,
   onSnapshot,
   orderBy,
   query,
@@ -38,6 +39,7 @@ import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { PlayerProvider } from './contexts/PlayerContext';
 import { ThemeMode, ThemeProvider, useTheme } from './contexts/ThemeContext';
 import { db } from './lib/firebase';
+import { toTimestampMs } from './lib/youtube';
 import { AdminPage } from './pages/AdminPage';
 import { ArtistProfilePage } from './pages/ArtistProfilePage';
 import { CampaignsPage } from './pages/CampaignsPage';
@@ -63,6 +65,7 @@ import {
   Project,
   Track,
   UserPublic,
+  VideoViewCampaign,
 } from './types/dti';
 
 type PageView =
@@ -77,6 +80,45 @@ type PageView =
   | 'artist'
   | 'admin';
 
+const DEFAULT_BRAND_NAME = 'DTI MUSIC';
+const BRANDING_CACHE_KEY = 'dti_branding_cache_v1';
+
+interface CachedBranding {
+  brandName: string;
+  brandLogoUrl: string;
+}
+
+function readCachedBranding(): CachedBranding {
+  try {
+    const raw = window.localStorage.getItem(BRANDING_CACHE_KEY);
+    if (!raw) return { brandName: DEFAULT_BRAND_NAME, brandLogoUrl: '' };
+    const parsed = JSON.parse(raw) as Partial<CachedBranding>;
+    const name = typeof parsed?.brandName === 'string' && parsed.brandName.trim() ? parsed.brandName.trim().slice(0, 60) : DEFAULT_BRAND_NAME;
+    const logo = typeof parsed?.brandLogoUrl === 'string' ? parsed.brandLogoUrl.trim() : '';
+    const safeLogo =
+      !logo ||
+      logo.length > 180000 ||
+      !(
+        /^https:\/\/.+/.test(logo) ||
+        /^\.\/.+/.test(logo) ||
+        /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(logo)
+      )
+        ? ''
+        : logo;
+    return { brandName: name, brandLogoUrl: safeLogo };
+  } catch {
+    return { brandName: DEFAULT_BRAND_NAME, brandLogoUrl: '' };
+  }
+}
+
+function writeCachedBranding(branding: CachedBranding): void {
+  try {
+    window.localStorage.setItem(BRANDING_CACHE_KEY, JSON.stringify(branding));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 function DtiMusicShell() {
   const {
     firebaseUser,
@@ -90,6 +132,7 @@ function DtiMusicShell() {
   const { mode, resolvedTheme, setMode } = useTheme();
 
   const mainScrollRef = useRef<HTMLElement | null>(null);
+  const pendingAdminShortcutRef = useRef(false);
   const [view, setView] = useState<PageView>('discovery');
   const [selectedArtistId, setSelectedArtistId] = useState<string>('');
   const [selectedTrack, setSelectedTrack] = useState<Track | null>(null);
@@ -97,6 +140,7 @@ function DtiMusicShell() {
   const [importOpen, setImportOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [branding, setBranding] = useState<CachedBranding>(() => readCachedBranding());
 
   const [loading, setLoading] = useState(true);
   const [tracks, setTracks] = useState<Track[]>([]);
@@ -114,6 +158,9 @@ function DtiMusicShell() {
   const [articles, setArticles] = useState<MediaArticle[]>([]);
   const [events, setEvents] = useState<DtiEvent[]>([]);
   const [adminSettings, setAdminSettings] = useState<AdminSettings | null>(null);
+  const [viewPointsBalance, setViewPointsBalance] = useState<number>(0);
+  const [activeViewCampaigns, setActiveViewCampaigns] = useState<VideoViewCampaign[]>([]);
+  const [myViewCampaigns, setMyViewCampaigns] = useState<VideoViewCampaign[]>([]);
 
   const fetchPlatformData = useCallback(async () => {
     setLoading(true);
@@ -136,7 +183,16 @@ function DtiMusicShell() {
         getDocs(query(collection(db, 'tracks'), where('visibility', '==', 'PUBLIC'), orderBy('createdAt', 'desc'))).catch(
           () => null
         ),
-        getDocs(query(collection(db, 'externalMedia'), orderBy('createdAt', 'desc'))).catch(() => null),
+        getDocs(
+          query(
+            collection(db, 'externalMedia'),
+            where('platform', 'in', ['YOUTUBE', 'SOUNDCLOUD', 'AUDIOMACK', 'TIKTOK', 'FACEBOOK', 'INSTAGRAM']),
+            limit(100)
+          )
+        ).catch((err) => {
+          console.error('Failed to load externalMedia:', err);
+          return null;
+        }),
         getDocs(query(collection(db, 'playlists'), where('kind', 'in', ['PUBLIC', 'ARTIST', 'EDITORIAL']))).catch(
           () => null
         ),
@@ -159,7 +215,12 @@ function DtiMusicShell() {
       ]);
 
       if (tracksSnap) setTracks(tracksSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Track, 'id'>) })));
-      if (mediaSnap) setExternalMedia(mediaSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ExternalMedia, 'id'>) })));
+      if (mediaSnap) {
+        const sortedMedia = mediaSnap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<ExternalMedia, 'id'>) }))
+          .sort((a, b) => toTimestampMs(b.createdAt) - toTimestampMs(a.createdAt));
+        setExternalMedia(sortedMedia);
+      }
       if (playlistsSnap) {
         const publicPl = playlistsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Playlist, 'id'>) }));
         if (firebaseUser) {
@@ -179,7 +240,12 @@ function DtiMusicShell() {
         }
       }
       if (postsSnap) setPosts(postsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Post, 'id'>) })));
-      if (usersSnap) setArtists(usersSnap.docs.map((d) => d.data() as UserPublic));
+      if (usersSnap) {
+        const sortedUsers = usersSnap.docs
+          .map((d) => d.data() as UserPublic)
+          .sort((a, b) => toTimestampMs(b.createdAt) - toTimestampMs(a.createdAt));
+        setArtists(sortedUsers);
+      }
       if (achievementsSnap) {
         setAchievements(achievementsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Achievement, 'id'>) })));
       }
@@ -214,7 +280,16 @@ function DtiMusicShell() {
         setArticles(articlesSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<MediaArticle, 'id'>) })));
       }
       if (eventsSnap) setEvents(eventsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<DtiEvent, 'id'>) })));
-      if (settingsSnap?.exists()) setAdminSettings(settingsSnap.data() as AdminSettings);
+      if (settingsSnap?.exists()) {
+        const loadedSettings = settingsSnap.data() as AdminSettings;
+        setAdminSettings(loadedSettings);
+        const nextBranding: CachedBranding = {
+          brandName: (loadedSettings.brandName || '').trim() || DEFAULT_BRAND_NAME,
+          brandLogoUrl: (loadedSettings.brandLogoUrl || '').trim(),
+        };
+        setBranding(nextBranding);
+        writeCachedBranding(nextBranding);
+      }
 
       if (firebaseUser) {
         const myCampSnap = await getDocs(
@@ -258,9 +333,113 @@ function DtiMusicShell() {
     return () => unsub();
   }, [firebaseUser]);
 
+  // Real-time active YouTube view campaigns listener (live progress & auto-removal on completion)
+  useEffect(() => {
+    const q = query(
+      collection(db, 'videoViewCampaigns'),
+      where('status', '==', 'ACTIVE'),
+      limit(100)
+    );
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const live = snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<VideoViewCampaign, 'id'>) }))
+          .filter((c) => c.status === 'ACTIVE' && c.completedViews < c.targetViews)
+          .sort((a, b) => toTimestampMs(b.createdAt) - toTimestampMs(a.createdAt));
+        setActiveViewCampaigns(live);
+      },
+      (err) => {
+        console.error('Failed to sync active videoViewCampaigns:', err);
+      }
+    );
+    return () => unsub();
+  }, []);
+
+  // Real-time user view-points wallet & own campaigns listeners
+  useEffect(() => {
+    if (!firebaseUser) {
+      setViewPointsBalance(0);
+      setMyViewCampaigns([]);
+      return;
+    }
+    const unsubWallet = onSnapshot(
+      doc(db, 'viewPointWallets', firebaseUser.uid),
+      (snap) => {
+        setViewPointsBalance(snap.exists() ? Number(snap.data().balance) || 0 : 0);
+      },
+      (err) => {
+        console.error('Failed to sync viewPointWallets:', err);
+      }
+    );
+    const qMine = query(
+      collection(db, 'videoViewCampaigns'),
+      where('artistId', '==', firebaseUser.uid),
+      limit(50)
+    );
+    const unsubMine = onSnapshot(
+      qMine,
+      (snap) => {
+        const sortedMine = snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<VideoViewCampaign, 'id'>) }))
+          .sort((a, b) => toTimestampMs(b.createdAt) - toTimestampMs(a.createdAt));
+        setMyViewCampaigns(sortedMine);
+      },
+      (err) => {
+        console.error('Failed to sync my videoViewCampaigns:', err);
+      }
+    );
+    return () => {
+      unsubWallet();
+      unsubMine();
+    };
+  }, [firebaseUser]);
+
   useEffect(() => {
     mainScrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
   }, [view, selectedArtistId]);
+
+  useEffect(() => {
+    const activeBrand = branding.brandName || DEFAULT_BRAND_NAME;
+    document.title = `${activeBrand} — Discover. Connect. Create. Rise.`;
+  }, [branding.brandName]);
+
+  // Global keyboard shortcut to jump straight to Admin Console:
+  // Ctrl+Shift+A / Cmd+Shift+A or Alt+Shift+A
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toUpperCase();
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) {
+        return;
+      }
+      const key = e.key.toLowerCase();
+      const isAdminShortcut =
+        ((e.ctrlKey || e.metaKey) && e.shiftKey && key === 'a') ||
+        (e.altKey && e.shiftKey && key === 'a');
+
+      if (!isAdminShortcut) return;
+      e.preventDefault();
+      setMobileMenuOpen(false);
+      if (!firebaseUser && !authLoading) {
+        pendingAdminShortcutRef.current = true;
+        setAuthModalOpen(true);
+        return;
+      }
+      setView('admin');
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [firebaseUser, authLoading, setAuthModalOpen]);
+
+  const handleBrandingUpdated = useCallback((brandName: string, brandLogoUrl: string) => {
+    const next: CachedBranding = {
+      brandName: brandName.trim() || DEFAULT_BRAND_NAME,
+      brandLogoUrl: brandLogoUrl.trim(),
+    };
+    setBranding(next);
+    writeCachedBranding(next);
+  }, []);
 
   const myProjects = useMemo(
     () => (firebaseUser ? projects.filter((p) => p.ownerId === firebaseUser.uid) : []),
@@ -284,6 +463,11 @@ function DtiMusicShell() {
   };
 
   const handlePostLoginRedirect = (signedProfile: UserPublic | null) => {
+    if (pendingAdminShortcutRef.current) {
+      pendingAdminShortcutRef.current = false;
+      setView('admin');
+      return;
+    }
     if (!signedProfile) return;
     if ((signedProfile.role === 'ADMIN' || signedProfile.role === 'SUPER_ADMIN') && firebaseUser?.emailVerified) {
       setView('admin');
@@ -335,14 +519,14 @@ function DtiMusicShell() {
           <button
             type="button"
             onClick={() => navigateTo('discovery')}
-            className="text-base sm:text-lg font-display font-bold tracking-tight text-[var(--text-primary)] whitespace-nowrap shrink-0 flex items-center gap-2 min-h-[40px]"
+            className="text-base sm:text-lg font-display font-bold tracking-tight text-[var(--text-primary)] whitespace-nowrap shrink-0 flex items-center gap-2 min-h-[40px] max-w-[180px] sm:max-w-[240px]"
           >
             <img
-              src={`${import.meta.env.BASE_URL}icon.svg`}
-              alt="Logo DTI MUSIC"
-              className="w-8 h-8 rounded-lg shrink-0"
+              src={branding.brandLogoUrl || `${import.meta.env.BASE_URL}icon.svg`}
+              alt={`Logo ${branding.brandName || DEFAULT_BRAND_NAME}`}
+              className="w-8 h-8 rounded-lg shrink-0 object-cover bg-[#09090D]"
             />
-            DTI MUSIC
+            <span className="truncate">{branding.brandName || DEFAULT_BRAND_NAME}</span>
           </button>
 
           {/* Zone 2: Concise single-line nav links */}
@@ -368,6 +552,7 @@ function DtiMusicShell() {
               <button
                 type="button"
                 onClick={() => navigateTo('admin')}
+                title="Console Admin (Ctrl + Maj + A)"
                 className={`whitespace-nowrap shrink-0 transition-colors py-1 inline-flex items-center gap-1 ${
                   view === 'admin'
                     ? 'text-[var(--accent-text)] border-b-2 border-[var(--accent)]'
@@ -383,6 +568,26 @@ function DtiMusicShell() {
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {firebaseUser || (authLoading && cachedUserHint) ? (
               <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigateTo('discovery');
+                    window.setTimeout(() => {
+                      document.getElementById('clips-youtube')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }, 120);
+                  }}
+                  title="Solde de points de visionnage"
+                  aria-label={`Solde : ${viewPointsBalance} point${viewPointsBalance > 1 ? 's' : ''}`}
+                  className="inline-flex items-baseline gap-1 px-2.5 sm:px-3 min-h-[38px] items-center rounded-xl bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle-hover)] border border-[var(--border-subtle)] text-[var(--text-primary)] transition-colors whitespace-nowrap shrink-0"
+                >
+                  <span className="font-mono tabular-nums text-xs sm:text-sm font-bold leading-none">
+                    {viewPointsBalance}
+                  </span>
+                  <span className="text-[10px] font-semibold tracking-wider text-[var(--text-muted)] leading-none">
+                    {viewPointsBalance > 1 ? 'PTS' : 'PT'}
+                  </span>
+                </button>
+
                 <button
                   type="button"
                   onClick={() => setNotificationsOpen(true)}
@@ -496,6 +701,35 @@ function DtiMusicShell() {
               artists={artists}
               activeCampaigns={activeCampaigns}
               loading={loading}
+              brandName={branding.brandName || DEFAULT_BRAND_NAME}
+              viewPointsBalance={viewPointsBalance}
+              activeViewCampaigns={activeViewCampaigns}
+              myViewCampaigns={myViewCampaigns}
+              onViewCampaignCreated={(created, newBalance) => {
+                setViewPointsBalance(newBalance);
+                setActiveViewCampaigns((prev) => [created, ...prev.filter((c) => c.id !== created.id)]);
+                setMyViewCampaigns((prev) => [created, ...prev.filter((c) => c.id !== created.id)]);
+              }}
+              onViewRewarded={(campaignId, result) => {
+                if (typeof result.newBalance === 'number') {
+                  setViewPointsBalance(result.newBalance);
+                }
+                if (campaignId && result.campaignViewCounted) {
+                  setActiveViewCampaigns((prev) =>
+                    prev
+                      .map((c) =>
+                        c.id === campaignId
+                          ? {
+                              ...c,
+                              completedViews: result.campaignCompletedViews ?? c.completedViews + 1,
+                              status: (result.campaignCompletedNow ? 'COMPLETED' : 'ACTIVE') as 'ACTIVE' | 'COMPLETED',
+                            }
+                          : c
+                      )
+                      .filter((c) => c.status === 'ACTIVE' && c.completedViews < c.targetViews)
+                  );
+                }
+              }}
               onSelectTrack={setSelectedTrack}
               onSelectArtist={openArtistProfile}
               onOpenPublish={() => setPublishOpen(true)}
@@ -590,13 +824,14 @@ function DtiMusicShell() {
               packages={packages}
               adminSettings={adminSettings}
               onRefresh={fetchPlatformData}
+              onBrandingUpdated={handleBrandingUpdated}
             />
           )}
 
           {/* Quiet Institutional Footer */}
           <footer className="border-t border-[var(--border-faint)] pt-6 mt-10 pb-2">
             <div className="flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[var(--text-muted)] text-center sm:text-left">
-              <p>Dominant Technologie Innovation (DTI) — DTI MUSIC · Les Dominants · Discover. Connect. Create. Rise.</p>
+              <p>Dominant Technologie Innovation (DTI) — {branding.brandName || DEFAULT_BRAND_NAME} · Les Dominants · Discover. Connect. Create. Rise.</p>
               <div className="flex flex-wrap items-center justify-center gap-4">
                 <button type="button" onClick={() => navigateTo('projects')} className="hover:text-[var(--text-primary)] py-1">
                   Projets & Collabs
@@ -623,7 +858,7 @@ function DtiMusicShell() {
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-xs font-semibold text-[var(--accent-text)]">Les Dominants</p>
-                <h2 className="text-base font-bold text-[var(--text-primary)]">Menu complet DTI MUSIC</h2>
+                <h2 className="text-base font-bold text-[var(--text-primary)]">Menu complet {branding.brandName || DEFAULT_BRAND_NAME}</h2>
               </div>
               <button
                 type="button"
@@ -773,7 +1008,18 @@ function DtiMusicShell() {
       <ImportExternalModal
         open={importOpen}
         onClose={() => setImportOpen(false)}
-        onImported={fetchPlatformData}
+        onImported={(created) => {
+          if (created) {
+            setExternalMedia((prev) => [created, ...prev.filter((m) => m.id !== created.id)]);
+          }
+          if (view !== 'discovery' && view !== 'artist') {
+            setView('discovery');
+          }
+          void fetchPlatformData();
+          window.setTimeout(() => {
+            document.getElementById('clips-youtube')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }, 150);
+        }}
       />
       <TrackDetailModal
         track={selectedTrack}

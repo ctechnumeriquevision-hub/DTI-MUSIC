@@ -664,6 +664,8 @@
         "remunerationActive": { "type": "boolean" },
         "minPayoutFcfa": { "type": "number" },
         "remunerationRateNote": { "type": "string", "maxLength": 500 },
+        "brandName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "brandLogoUrl": { "type": "string", "maxLength": 180000 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["artistFundPct", "communityFundPct", "operationsPct", "marketingPct", "reservePct", "collectedRevenueFcfa", "expensesFcfa", "artistFundPoolFcfa", "reservePoolFcfa", "remunerationActive", "minPayoutFcfa", "updatedAt"]
@@ -705,6 +707,65 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "cipherEmail", "iv", "updatedAt"]
+    },
+    "ViewPointWallet": {
+      "title": "ViewPointWallet",
+      "description": "User balance of YouTube watch points (1 point = 1 view request).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "balance": { "type": "number" },
+        "totalEarned": { "type": "number" },
+        "totalSpent": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "balance", "totalEarned", "totalSpent", "updatedAt"]
+    },
+    "VideoViewCampaign": {
+      "title": "VideoViewCampaign",
+      "description": "Community YouTube view-exchange campaign funded with watch points.",
+      "type": "object",
+      "properties": {
+        "artistId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "artistName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "youtubeId": { "type": "string", "minLength": 11, "maxLength": 11, "pattern": "^[a-zA-Z0-9_\\-]{11}$" },
+        "originalUrl": { "type": "string", "minLength": 10, "maxLength": 500 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "thumbnailUrl": { "type": "string", "maxLength": 500 },
+        "targetViews": { "type": "number" },
+        "completedViews": { "type": "number" },
+        "status": { "type": "string", "enum": ["ACTIVE", "COMPLETED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["artistId", "artistName", "youtubeId", "originalUrl", "title", "targetViews", "completedViews", "status", "createdAt", "updatedAt"]
+    },
+    "VideoViewRecord": {
+      "title": "VideoViewRecord",
+      "description": "Verified single-user view completion inside a videoViewCampaign.",
+      "type": "object",
+      "properties": {
+        "campaignId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "viewerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "watchSeconds": { "type": "number" },
+        "reason": { "type": "string", "enum": ["WATCH_40S", "VIDEO_ENDED"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["campaignId", "viewerId", "watchSeconds", "reason", "createdAt"]
+    },
+    "ClipViewReward": {
+      "title": "ClipViewReward",
+      "description": "Deduplication record ensuring at most 1 watch point earned per video per user.",
+      "type": "object",
+      "properties": {
+        "youtubeId": { "type": "string", "minLength": 11, "maxLength": 11, "pattern": "^[a-zA-Z0-9_\\-]{11}$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "watchSeconds": { "type": "number" },
+        "reason": { "type": "string", "enum": ["WATCH_40S", "VIDEO_ENDED"] },
+        "campaignId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["youtubeId", "userId", "watchSeconds", "reason", "createdAt"]
     }
   },
   "firestore": {
@@ -863,6 +924,22 @@
     "/phoneAuthLinks/{linkId}": {
       "schema": { "$ref": "#/entities/PhoneAuthLink" },
       "description": "Encrypted phone-hash login resolver (zero plaintext PII)."
+    },
+    "/viewPointWallets/{userId}": {
+      "schema": { "$ref": "#/entities/ViewPointWallet" },
+      "description": "User watch points wallet (1 point = 1 requested YouTube view)."
+    },
+    "/videoViewCampaigns/{campaignId}": {
+      "schema": { "$ref": "#/entities/VideoViewCampaign" },
+      "description": "Automated YouTube view-exchange campaigns."
+    },
+    "/videoViewCampaigns/{campaignId}/views/{viewerId}": {
+      "schema": { "$ref": "#/entities/VideoViewRecord" },
+      "description": "Verified single-user completions for a view campaign."
+    },
+    "/clipViewRewards/{rewardId}": {
+      "schema": { "$ref": "#/entities/ClipViewReward" },
+      "description": "Per-user per-video watch reward deduplication ledger."
     }
   }
 }

@@ -557,7 +557,7 @@ service cloud.firestore {
 
     function isValidAdminSetting(data) {
       return data.keys().hasAll(['artistFundPct', 'communityFundPct', 'operationsPct', 'marketingPct', 'reservePct', 'collectedRevenueFcfa', 'expensesFcfa', 'artistFundPoolFcfa', 'reservePoolFcfa', 'remunerationActive', 'minPayoutFcfa', 'updatedAt'])
-        && data.keys().hasOnly(['artistFundPct', 'communityFundPct', 'operationsPct', 'marketingPct', 'reservePct', 'collectedRevenueFcfa', 'expensesFcfa', 'artistFundPoolFcfa', 'reservePoolFcfa', 'remunerationActive', 'minPayoutFcfa', 'remunerationRateNote', 'updatedAt'])
+        && data.keys().hasOnly(['artistFundPct', 'communityFundPct', 'operationsPct', 'marketingPct', 'reservePct', 'collectedRevenueFcfa', 'expensesFcfa', 'artistFundPoolFcfa', 'reservePoolFcfa', 'remunerationActive', 'minPayoutFcfa', 'remunerationRateNote', 'brandName', 'brandLogoUrl', 'updatedAt'])
         && data.artistFundPct is number && data.artistFundPct >= 0 && data.artistFundPct <= 100
         && data.communityFundPct is number && data.communityFundPct >= 0 && data.communityFundPct <= 100
         && data.operationsPct is number && data.operationsPct >= 0 && data.operationsPct <= 100
@@ -570,7 +570,9 @@ service cloud.firestore {
         && data.reservePoolFcfa is number && data.reservePoolFcfa >= 0
         && data.remunerationActive is bool
         && data.minPayoutFcfa is number && data.minPayoutFcfa >= 500
-        && (!('remunerationRateNote' in data) || (data.remunerationRateNote is string && data.remunerationRateNote.size() <= 500));
+        && (!('remunerationRateNote' in data) || (data.remunerationRateNote is string && data.remunerationRateNote.size() <= 500))
+        && (!('brandName' in data) || (data.brandName is string && data.brandName.size() >= 1 && data.brandName.size() <= 60))
+        && (!('brandLogoUrl' in data) || (data.brandLogoUrl is string && data.brandLogoUrl.size() <= 180000 && (data.brandLogoUrl == '' || data.brandLogoUrl.matches('^https://.*') || data.brandLogoUrl.matches('^\\./.*') || data.brandLogoUrl.matches('^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$'))));
     }
 
     function isValidRevenueLedgerEntry(data) {
@@ -597,6 +599,48 @@ service cloud.firestore {
         && isValidId(data.uid)
         && data.cipherEmail is string && data.cipherEmail.size() >= 16 && data.cipherEmail.size() <= 600
         && data.iv is string && data.iv.size() >= 8 && data.iv.size() <= 64;
+    }
+
+    function isValidViewPointWallet(data) {
+      return data.keys().hasAll(['userId', 'balance', 'totalEarned', 'totalSpent', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'balance', 'totalEarned', 'totalSpent', 'updatedAt'])
+        && isValidId(data.userId)
+        && data.balance is int && data.balance >= 0 && data.balance <= 1000000
+        && data.totalEarned is int && data.totalEarned >= 0 && data.totalEarned <= 1000000
+        && data.totalSpent is int && data.totalSpent >= 0 && data.totalSpent <= 1000000;
+    }
+
+    function isValidVideoViewCampaign(data) {
+      return data.keys().hasAll(['artistId', 'artistName', 'youtubeId', 'originalUrl', 'title', 'targetViews', 'completedViews', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['artistId', 'artistName', 'youtubeId', 'originalUrl', 'title', 'thumbnailUrl', 'targetViews', 'completedViews', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.artistId)
+        && data.artistName is string && data.artistName.size() >= 1 && data.artistName.size() <= 100
+        && data.youtubeId is string && data.youtubeId.matches('^[a-zA-Z0-9_\\-]{11}$')
+        && data.originalUrl is string && data.originalUrl.size() >= 10 && data.originalUrl.size() <= 500
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && (!('thumbnailUrl' in data) || (data.thumbnailUrl is string && data.thumbnailUrl.size() <= 500))
+        && data.targetViews is int && data.targetViews >= 1 && data.targetViews <= 10000
+        && data.completedViews is int && data.completedViews >= 0 && data.completedViews <= data.targetViews
+        && data.status in ['ACTIVE', 'COMPLETED'];
+    }
+
+    function isValidVideoViewRecord(data) {
+      return data.keys().hasAll(['campaignId', 'viewerId', 'watchSeconds', 'reason', 'createdAt'])
+        && data.keys().hasOnly(['campaignId', 'viewerId', 'watchSeconds', 'reason', 'createdAt'])
+        && isValidId(data.campaignId)
+        && isValidId(data.viewerId)
+        && data.watchSeconds is number && data.watchSeconds >= 1 && data.watchSeconds <= 7200
+        && data.reason in ['WATCH_40S', 'VIDEO_ENDED'];
+    }
+
+    function isValidClipViewReward(data) {
+      return data.keys().hasAll(['youtubeId', 'userId', 'watchSeconds', 'reason', 'createdAt'])
+        && data.keys().hasOnly(['youtubeId', 'userId', 'watchSeconds', 'reason', 'campaignId', 'createdAt'])
+        && data.youtubeId is string && data.youtubeId.matches('^[a-zA-Z0-9_\\-]{11}$')
+        && isValidId(data.userId)
+        && data.watchSeconds is number && data.watchSeconds >= 1 && data.watchSeconds <= 7200
+        && data.reason in ['WATCH_40S', 'VIDEO_ENDED']
+        && (!('campaignId' in data) || (data.campaignId is string && data.campaignId.size() <= 128));
     }
 
     // --- COLLECTIONS ---
@@ -942,7 +986,7 @@ service cloud.firestore {
 
     match /externalMedia/{mediaId} {
       allow get: if isValidId(mediaId);
-      allow list: if resource.data.artistId is string;
+      allow list: if resource.data.platform in ['YOUTUBE', 'SOUNDCLOUD', 'AUDIOMACK', 'TIKTOK', 'FACEBOOK', 'INSTAGRAM'] || (isSignedIn() && resource.data.artistId == request.auth.uid);
       allow create: if isValidId(mediaId)
         && isVerified()
         && isValidExternalMedia(incoming())
@@ -1373,6 +1417,114 @@ service cloud.firestore {
         && incoming().uid == request.auth.uid
         && incoming().updatedAt == request.time;
       allow delete: if isValidId(linkId) && (isAdmin() || (isSignedIn() && existing().uid == request.auth.uid));
+    }
+
+    match /viewPointWallets/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if (isSignedIn() && resource.data.userId == request.auth.uid) || isAdmin();
+      allow create: if isValidId(userId)
+        && isVerified()
+        && isOwner(userId)
+        && isValidViewPointWallet(incoming())
+        && incoming().userId == userId
+        && (incoming().balance == 0 || incoming().balance == 1)
+        && incoming().totalEarned == incoming().balance
+        && incoming().totalSpent == 0
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isVerified()
+        && isValidViewPointWallet(incoming())
+        && incoming().userId == existing().userId
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'totalEarned', 'updatedAt'])
+            && incoming().balance == existing().balance + 1
+            && incoming().totalEarned == existing().totalEarned + 1
+          ) ||
+          (
+            isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'totalSpent', 'updatedAt'])
+            && incoming().balance < existing().balance
+            && incoming().balance >= 0
+            && incoming().totalSpent == existing().totalSpent + (existing().balance - incoming().balance)
+          )
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    match /videoViewCampaigns/{campaignId} {
+      allow get: if isValidId(campaignId);
+      allow list: if resource.data.status == 'ACTIVE' || (isSignedIn() && resource.data.artistId == request.auth.uid) || isAdmin();
+      allow create: if isValidId(campaignId)
+        && isVerified()
+        && isValidVideoViewCampaign(incoming())
+        && incoming().artistId == request.auth.uid
+        && incoming().completedViews == 0
+        && incoming().status == 'ACTIVE'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/viewPointWallets/$(request.auth.uid))
+        && get(/databases/$(database)/documents/viewPointWallets/$(request.auth.uid)).data.balance >= incoming().targetViews
+        && getAfter(/databases/$(database)/documents/viewPointWallets/$(request.auth.uid)).data.balance == get(/databases/$(database)/documents/viewPointWallets/$(request.auth.uid)).data.balance - incoming().targetViews;
+      allow update: if isValidId(campaignId)
+        && isVerified()
+        && isValidVideoViewCampaign(incoming())
+        && incoming().artistId == existing().artistId
+        && incoming().youtubeId == existing().youtubeId
+        && incoming().targetViews == existing().targetViews
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().status == 'ACTIVE'
+            && existing().artistId != request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['completedViews', 'status', 'updatedAt'])
+            && incoming().completedViews == existing().completedViews + 1
+            && incoming().status == ((existing().completedViews + 1 >= existing().targetViews) ? 'COMPLETED' : 'ACTIVE')
+            && !exists(/databases/$(database)/documents/videoViewCampaigns/$(campaignId)/views/$(request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/videoViewCampaigns/$(campaignId)/views/$(request.auth.uid))
+          )
+        );
+      allow delete: if isValidId(campaignId) && isVerified() && (existing().artistId == request.auth.uid || isAdmin());
+
+      match /views/{viewerId} {
+        allow get: if isValidId(campaignId) && isValidId(viewerId) && (isOwner(viewerId) || isAdmin());
+        allow list: if (isSignedIn() && resource.data.viewerId == request.auth.uid) || isAdmin();
+        allow create: if isValidId(campaignId) && isValidId(viewerId)
+          && isVerified()
+          && isOwner(viewerId)
+          && isValidVideoViewRecord(incoming())
+          && incoming().campaignId == campaignId
+          && incoming().viewerId == viewerId
+          && (incoming().watchSeconds >= 40 || incoming().reason == 'VIDEO_ENDED')
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/videoViewCampaigns/$(campaignId));
+        allow update, delete: if false;
+      }
+    }
+
+    match /clipViewRewards/{rewardId} {
+      allow get: if isValidId(rewardId)
+        && isSignedIn()
+        && (
+          rewardId.matches('^[a-zA-Z0-9_\\-]{11}_' + request.auth.uid + '$')
+          || (resource != null && resource.data.userId == request.auth.uid)
+          || isAdmin()
+        );
+      allow list: if (isSignedIn() && resource.data.userId == request.auth.uid) || isAdmin();
+      allow create: if isValidId(rewardId)
+        && isVerified()
+        && isValidClipViewReward(incoming())
+        && incoming().userId == request.auth.uid
+        && rewardId == (incoming().youtubeId + '_' + request.auth.uid)
+        && (incoming().watchSeconds >= 40 || incoming().reason == 'VIDEO_ENDED')
+        && incoming().createdAt == request.time
+        && !exists(/databases/$(database)/documents/clipViewRewards/$(rewardId));
+      allow update, delete: if false;
     }
   }
 }

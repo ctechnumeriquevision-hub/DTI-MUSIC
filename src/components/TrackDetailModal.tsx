@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { addDoc, collection, doc, serverTimestamp, updateDoc } from 'firebase/firestore';
-import { ExternalLink, Flag, Heart, ListPlus, Pause, Play, Share2, X } from 'lucide-react';
+import { ExternalLink, Flag, Heart, ListPlus, Pause, Play, Share2, Video, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { usePlayer } from '../contexts/PlayerContext';
 import { resolveAssetUrl } from '../lib/assets';
 import { clampStr, db, formatDateFr } from '../lib/firebase';
+import { extractYoutubeVideoId, getYoutubeEmbedUrl } from '../lib/youtube';
 import { Playlist, Track } from '../types/dti';
 
 interface TrackDetailModalProps {
@@ -21,10 +22,12 @@ export function TrackDetailModal({ track, playlists, onClose, onRefresh }: Track
   const [feedback, setFeedback] = useState('');
   const [reportReason, setReportReason] = useState('');
   const [showReport, setShowReport] = useState(false);
+  const [showYoutubePlayer, setShowYoutubePlayer] = useState(false);
 
   if (!track) return null;
 
   const isCurrent = currentTrack?.id === track.id;
+  const youtubeVideoId = extractYoutubeVideoId(track.externalUrl);
 
   const handleLikeTrack = async () => {
     if (!isVerifiedMember || !firebaseUser) {
@@ -177,6 +180,16 @@ export function TrackDetailModal({ track, playlists, onClose, onRefresh }: Track
           >
             <Share2 className="w-4 h-4" /> Partager
           </button>
+          {youtubeVideoId && (
+            <button
+              type="button"
+              onClick={() => setShowYoutubePlayer((v) => !v)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[var(--accent-soft)] hover:bg-[var(--accent)] border border-[var(--accent-border)] text-xs font-semibold text-[var(--accent-text)] hover:text-white transition-colors"
+            >
+              <Video className="w-4 h-4" />
+              {showYoutubePlayer ? 'Masquer le clip' : 'Regarder le clip YouTube'}
+            </button>
+          )}
           {track.externalUrl && (
             <a
               href={track.externalUrl}
@@ -195,6 +208,19 @@ export function TrackDetailModal({ track, playlists, onClose, onRefresh }: Track
             <Flag className="w-3.5 h-3.5" /> Signaler
           </button>
         </div>
+
+        {youtubeVideoId && showYoutubePlayer && (
+          <div className="aspect-video w-full rounded-xl overflow-hidden bg-black border border-[var(--border-subtle)]">
+            <iframe
+              src={getYoutubeEmbedUrl(youtubeVideoId)}
+              title={track.title}
+              referrerPolicy="strict-origin-when-cross-origin"
+              className="w-full h-full"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+              allowFullScreen
+            />
+          </div>
+        )}
 
         {ownPlaylists.length > 0 && (
           <div className="flex items-center gap-2 pt-2 border-t border-[var(--border-faint)]">
