@@ -1,11 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import { addDoc, collection, doc, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { Check, CheckCircle2, ExternalLink, Headphones, Link2, ListMusic, Pause, Play, Plus, Search, Share2, Upload, Users, Video } from 'lucide-react';
+import { HeroCarousel } from '../components/HeroCarousel';
 import { LaunchViewCampaignModal } from '../components/LaunchViewCampaignModal';
 import { WatchableYoutubeItem, YoutubeWatchModal } from '../components/YoutubeWatchModal';
 import { useAuth } from '../contexts/AuthContext';
 import { usePlayer } from '../contexts/PlayerContext';
-import { resolveAssetUrl, STUDIO_ASSETS } from '../lib/assets';
+import { resolveAssetUrl } from '../lib/assets';
 import { clampStr, db, formatDateFr } from '../lib/firebase';
 import { extractYoutubeVideoId, getYoutubeThumbnailUrl } from '../lib/youtube';
 import { WatchCompletionResult } from '../lib/viewCampaigns';
@@ -13,6 +14,8 @@ import {
   Campaign,
   ExternalMedia,
   GENERATED_COVERS,
+  HeroSlide,
+  HeroSlideTarget,
   MUSIC_GENRES,
   Playlist,
   Track,
@@ -28,6 +31,8 @@ interface DiscoveryPageProps {
   activeCampaigns: Campaign[];
   loading: boolean;
   brandName?: string;
+  heroSlides: HeroSlide[];
+  onHeroSlideAction: (target: HeroSlideTarget) => void;
   viewPointsBalance: number;
   activeViewCampaigns: VideoViewCampaign[];
   myViewCampaigns: VideoViewCampaign[];
@@ -48,6 +53,8 @@ export function DiscoveryPage({
   activeCampaigns,
   loading,
   brandName = 'DTI MUSIC',
+  heroSlides,
+  onHeroSlideAction,
   viewPointsBalance,
   activeViewCampaigns,
   myViewCampaigns,
@@ -184,53 +191,32 @@ export function DiscoveryPage({
 
   return (
     <div className="space-y-10 sm:space-y-12 pb-4 min-w-0">
-      {/* Hero Banner */}
-      <section className="relative rounded-2xl overflow-hidden border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
-        <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
-          <div className="lg:col-span-7 p-6 sm:p-10 flex flex-col justify-between space-y-6">
-            <div className="space-y-3">
-              <p className="text-xs font-medium text-[var(--accent-text)]">
-                Dominant Technologie Innovation · {brandName}
-              </p>
-              <h1 className="text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-[var(--text-primary)] leading-[1.1]">
-                Découvrez, créez et propulsez la musique indépendante.
-              </h1>
-              <p className="text-sm sm:text-base text-[var(--text-muted)] max-w-2xl leading-relaxed">
-                Un écosystème complet réunissant artistes, beatmakers, producteurs et fans autour d’une découverte authentique, de campagnes internes transparentes et d’une économie créative vérifiable.
-              </p>
-            </div>
+      {/* Responsive 3-slide editorial / photographic announcement carousel */}
+      <HeroCarousel
+        slides={heroSlides}
+        brandName={brandName}
+        onAction={onHeroSlideAction}
+      />
 
-            <div className="flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={() => (firebaseUser ? onOpenPublish() : setAuthModalOpen(true))}
-                className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
-              >
-                <Upload className="w-4 h-4" />
-                Publier un morceau
-              </button>
-              <button
-                type="button"
-                onClick={() => (firebaseUser ? onOpenImport() : setAuthModalOpen(true))}
-                className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[var(--bg-subtle)] hover:bg-[var(--bg-subtle-hover)] border border-[var(--border-subtle)] text-[var(--text-primary)] text-sm font-medium transition-colors whitespace-nowrap shrink-0"
-              >
-                <Link2 className="w-4 h-4 text-[var(--accent-text)]" />
-                Partager un lien YouTube
-              </button>
-            </div>
-          </div>
-
-          <div className="lg:col-span-5 relative min-h-[240px] lg:min-h-full">
-            <img
-              src={STUDIO_ASSETS.heroStudio}
-              alt="Studio d’enregistrement DTI MUSIC"
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-[var(--bg-surface)]/90 via-transparent to-transparent lg:bg-gradient-to-r lg:from-[var(--bg-surface)] lg:via-transparent lg:to-transparent" />
-          </div>
-        </div>
-      </section>
+      {/* Compact primary actions row */}
+      <div className="flex flex-wrap items-center gap-2.5">
+        <button
+          type="button"
+          onClick={() => (firebaseUser ? onOpenPublish() : setAuthModalOpen(true))}
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
+        >
+          <Upload className="w-4 h-4" />
+          Publier un morceau
+        </button>
+        <button
+          type="button"
+          onClick={() => (firebaseUser ? onOpenImport() : setAuthModalOpen(true))}
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle-hover)] border border-[var(--border-subtle)] text-[var(--text-primary)] text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0"
+        >
+          <Link2 className="w-4 h-4 text-[var(--accent-text)]" />
+          Partager un lien YouTube
+        </button>
+      </div>
 
       {/* Newly Registered Artists — Les Dominants */}
       <section className="space-y-4">

@@ -24,7 +24,6 @@ import {
   Shield,
   Sun,
   User as UserIcon,
-  Users,
   Wallet,
   X,
 } from 'lucide-react';
@@ -59,6 +58,8 @@ import {
   DtiEvent,
   DtiNotification,
   ExternalMedia,
+  HeroSlide,
+  HeroSlideTarget,
   MediaArticle,
   Playlist,
   Post,
@@ -161,6 +162,7 @@ function DtiMusicShell() {
   const [viewPointsBalance, setViewPointsBalance] = useState<number>(0);
   const [activeViewCampaigns, setActiveViewCampaigns] = useState<VideoViewCampaign[]>([]);
   const [myViewCampaigns, setMyViewCampaigns] = useState<VideoViewCampaign[]>([]);
+  const [heroSlides, setHeroSlides] = useState<HeroSlide[]>([]);
 
   const fetchPlatformData = useCallback(async () => {
     setLoading(true);
@@ -356,6 +358,28 @@ function DtiMusicShell() {
     return () => unsub();
   }, []);
 
+  // Real-time active homepage announcement slides
+  useEffect(() => {
+    const q = query(
+      collection(db, 'heroSlides'),
+      where('active', '==', true),
+      limit(10)
+    );
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const live = snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<HeroSlide, 'id'>) }))
+          .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+        setHeroSlides(live);
+      },
+      () => {
+        setHeroSlides([]);
+      }
+    );
+    return () => unsub();
+  }, []);
+
   // Real-time user view-points wallet & own campaigns listeners
   useEffect(() => {
     if (!firebaseUser) {
@@ -421,16 +445,12 @@ function DtiMusicShell() {
       if (!isAdminShortcut) return;
       e.preventDefault();
       setMobileMenuOpen(false);
-      if (!firebaseUser && !authLoading) {
-        pendingAdminShortcutRef.current = true;
-        setAuthModalOpen(true);
-        return;
-      }
+      pendingAdminShortcutRef.current = false;
       setView('admin');
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [firebaseUser, authLoading, setAuthModalOpen]);
+  }, []);
 
   const handleBrandingUpdated = useCallback((brandName: string, brandLogoUrl: string) => {
     const next: CachedBranding = {
@@ -488,7 +508,6 @@ function DtiMusicShell() {
   const desktopNavItems: Array<{ id: PageView; label: string }> = [
     { id: 'discovery', label: 'Découverte' },
     { id: 'projects', label: 'Projets' },
-    { id: 'talents', label: 'Talents' },
     { id: 'community', label: 'Social' },
     { id: 'ecosystem', label: 'Écosystème' },
     { id: 'halloffame', label: 'Hall of Fame' },
@@ -702,6 +721,17 @@ function DtiMusicShell() {
               activeCampaigns={activeCampaigns}
               loading={loading}
               brandName={branding.brandName || DEFAULT_BRAND_NAME}
+              heroSlides={heroSlides}
+              onHeroSlideAction={(target: HeroSlideTarget) => {
+                if (target === 'clips') {
+                  setView('discovery');
+                  window.setTimeout(() => {
+                    document.getElementById('clips-youtube')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }, 120);
+                  return;
+                }
+                navigateTo(target);
+              }}
               viewPointsBalance={viewPointsBalance}
               activeViewCampaigns={activeViewCampaigns}
               myViewCampaigns={myViewCampaigns}
@@ -828,16 +858,13 @@ function DtiMusicShell() {
             />
           )}
 
-          {/* Quiet Institutional Footer */}
-          <footer className="border-t border-[var(--border-faint)] pt-6 mt-10 pb-2">
+          {/* Quiet Institutional Footer (hidden on mobile) */}
+          <footer className="hidden md:block border-t border-[var(--border-faint)] pt-6 mt-10 pb-2">
             <div className="flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[var(--text-muted)] text-center sm:text-left">
               <p>Dominant Technologie Innovation (DTI) — {branding.brandName || DEFAULT_BRAND_NAME} · Les Dominants · Discover. Connect. Create. Rise.</p>
               <div className="flex flex-wrap items-center justify-center gap-4">
                 <button type="button" onClick={() => navigateTo('projects')} className="hover:text-[var(--text-primary)] py-1">
                   Projets & Collabs
-                </button>
-                <button type="button" onClick={() => navigateTo('talents')} className="hover:text-[var(--text-primary)] py-1">
-                  Talents
                 </button>
                 <button type="button" onClick={() => navigateTo('halloffame')} className="hover:text-[var(--text-primary)] py-1">
                   Hall of Fame
@@ -951,11 +978,10 @@ function DtiMusicShell() {
           aria-label="Navigation principale mobile"
           className="lg:hidden bg-[var(--bg-player)] backdrop-blur-md border-t border-[var(--border-subtle)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]"
         >
-          <div className="h-14 grid grid-cols-5 items-center">
+          <div className="h-14 grid grid-cols-4 items-center">
             {[
               { id: 'discovery', label: 'Découverte', icon: Compass },
               { id: 'projects', label: 'Projets', icon: FolderKanban },
-              { id: 'talents', label: 'Talents', icon: Users },
               { id: 'community', label: 'Social', icon: Globe2 },
             ].map((tab) => {
               const Icon = tab.icon;

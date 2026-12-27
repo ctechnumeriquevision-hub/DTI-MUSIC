@@ -734,3 +734,18 @@ export interface SystemLog {
   details: string;
   createdAt?: unknown;
 }
+
+export type HeroSlideTarget = 'discovery' | 'clips' | 'campaigns' | 'projects' | 'community';
+
+export interface HeroSlide {
+  id: string;
+  title: string;
+  subtitle: string;
+  imageUrl?: string;
+  ctaLabel?: string;
+  ctaTarget?: HeroSlideTarget;
+  order: number;
+  active: boolean;
+  updatedAt?: unknown;
+}
+

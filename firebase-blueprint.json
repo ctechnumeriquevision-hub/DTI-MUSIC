@@ -26,8 +26,8 @@
         "countryCode": { "type": "string", "maxLength": 8 },
         "genre": { "type": "string", "maxLength": 60 },
         "bio": { "type": "string", "maxLength": 600 },
-        "photoURL": { "type": "string", "maxLength": 500 },
-        "bannerURL": { "type": "string", "maxLength": 500 },
+        "photoURL": { "type": "string", "maxLength": 65000 },
+        "bannerURL": { "type": "string", "maxLength": 180000 },
         "youtubeUrl": { "type": "string", "maxLength": 300 },
         "tiktokUrl": { "type": "string", "maxLength": 300 },
         "facebookUrl": { "type": "string", "maxLength": 300 },
@@ -766,6 +766,22 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["youtubeId", "userId", "watchSeconds", "reason", "createdAt"]
+    },
+    "HeroSlide": {
+      "title": "HeroSlide",
+      "description": "Admin-managed editorial or photographic banner slide for the responsive homepage carousel.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "subtitle": { "type": "string", "maxLength": 220 },
+        "imageUrl": { "type": "string", "maxLength": 180000 },
+        "ctaLabel": { "type": "string", "maxLength": 40 },
+        "ctaTarget": { "type": "string", "enum": ["discovery", "clips", "campaigns", "projects", "community"] },
+        "order": { "type": "number" },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "subtitle", "order", "active", "updatedAt"]
     }
   },
   "firestore": {
@@ -940,6 +956,10 @@
     "/clipViewRewards/{rewardId}": {
       "schema": { "$ref": "#/entities/ClipViewReward" },
       "description": "Per-user per-video watch reward deduplication ledger."
+    },
+    "/heroSlides/{slideId}": {
+      "schema": { "$ref": "#/entities/HeroSlide" },
+      "description": "Admin-managed slides for the homepage announcement carousel."
     }
   }
 }

@@ -83,8 +83,8 @@ service cloud.firestore {
         && (!('countryCode' in data) || (data.countryCode is string && data.countryCode.size() <= 8))
         && (!('genre' in data) || (data.genre is string && data.genre.size() <= 60))
         && (!('bio' in data) || (data.bio is string && data.bio.size() <= 600))
-        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
-        && (!('bannerURL' in data) || (data.bannerURL is string && data.bannerURL.size() <= 500))
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 65000 && (data.photoURL == '' || data.photoURL.matches('^https://.*') || data.photoURL.matches('^\\./.*') || data.photoURL.matches('^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$'))))
+        && (!('bannerURL' in data) || (data.bannerURL is string && data.bannerURL.size() <= 180000 && (data.bannerURL == '' || data.bannerURL.matches('^https://.*') || data.bannerURL.matches('^\\./.*') || data.bannerURL.matches('^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$'))))
         && (!('youtubeUrl' in data) || (data.youtubeUrl is string && data.youtubeUrl.size() <= 300))
         && (!('tiktokUrl' in data) || (data.tiktokUrl is string && data.tiktokUrl.size() <= 300))
         && (!('facebookUrl' in data) || (data.facebookUrl is string && data.facebookUrl.size() <= 300))
@@ -641,6 +641,18 @@ service cloud.firestore {
         && data.watchSeconds is number && data.watchSeconds >= 1 && data.watchSeconds <= 7200
         && data.reason in ['WATCH_40S', 'VIDEO_ENDED']
         && (!('campaignId' in data) || (data.campaignId is string && data.campaignId.size() <= 128));
+    }
+
+    function isValidHeroSlide(data) {
+      return data.keys().hasAll(['title', 'subtitle', 'order', 'active', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'subtitle', 'imageUrl', 'ctaLabel', 'ctaTarget', 'order', 'active', 'updatedAt'])
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 100
+        && data.subtitle is string && data.subtitle.size() <= 220
+        && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 180000 && (data.imageUrl == '' || data.imageUrl.matches('^https://.*') || data.imageUrl.matches('^\\./.*') || data.imageUrl.matches('^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$'))))
+        && (!('ctaLabel' in data) || (data.ctaLabel is string && data.ctaLabel.size() <= 40))
+        && (!('ctaTarget' in data) || data.ctaTarget in ['discovery', 'clips', 'campaigns', 'projects', 'community'])
+        && data.order is int && data.order >= 0 && data.order <= 50
+        && data.active is bool;
     }
 
     // --- COLLECTIONS ---
@@ -1525,6 +1537,16 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && !exists(/databases/$(database)/documents/clipViewRewards/$(rewardId));
       allow update, delete: if false;
+    }
+
+    match /heroSlides/{slideId} {
+      allow get: if isValidId(slideId);
+      allow list: if resource.data.active == true || isAdmin();
+      allow create, update: if isValidId(slideId)
+        && isAdmin()
+        && isValidHeroSlide(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(slideId) && isAdmin();
     }
   }
 }

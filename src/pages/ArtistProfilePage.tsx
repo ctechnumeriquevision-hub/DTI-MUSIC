@@ -43,6 +43,7 @@ import { usePlayer } from '../contexts/PlayerContext';
 import { resolveAssetUrl, STUDIO_ASSETS } from '../lib/assets';
 import { COUNTRY_DIAL_OPTIONS } from '../lib/countries';
 import { clampStr, db, formatDateFr } from '../lib/firebase';
+import { compressImageToDataUrl, isSafeImageUrl } from '../lib/imageUpload';
 import { extractYoutubeVideoId, getYoutubeThumbnailUrl } from '../lib/youtube';
 import {
   ALL_PROFESSIONS,
@@ -134,6 +135,10 @@ export function ArtistProfilePage({
   const [tiktokUrl, setTiktokUrl] = useState('');
   const [instagramUrl, setInstagramUrl] = useState('');
   const [facebookUrl, setFacebookUrl] = useState('');
+  const [photoURLDraft, setPhotoURLDraft] = useState('');
+  const [bannerURLDraft, setBannerURLDraft] = useState('');
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [uploadingBanner, setUploadingBanner] = useState(false);
   const [saving, setSaving] = useState(false);
   const [editError, setEditError] = useState('');
 
@@ -158,6 +163,8 @@ export function ArtistProfilePage({
         setTiktokUrl(data.tiktokUrl || '');
         setInstagramUrl(data.instagramUrl || '');
         setFacebookUrl(data.facebookUrl || '');
+        setPhotoURLDraft(data.photoURL || '');
+        setBannerURLDraft(data.bannerURL || '');
       } else {
         setArtist(null);
       }
@@ -287,9 +294,14 @@ export function ArtistProfilePage({
 
     const followRef = doc(db, 'follows', `${firebaseUser.uid}_${artist.uid}`);
     const targetRef = doc(db, 'users', artist.uid);
+    const actorRef = doc(db, 'users', firebaseUser.uid);
     try {
-      const targetSnap = await getDoc(targetRef);
+      const [targetSnap, actorSnap] = await Promise.all([
+        getDoc(targetRef),
+        getDoc(actorRef),
+      ]);
       const currentFollowers = targetSnap.exists() ? Number(targetSnap.data()?.followersCount || 0) : artist.followersCount;
+      const currentFollowing = actorSnap.exists() ? Number(actorSnap.data()?.followingCount || 0) : 0;
       const batch = writeBatch(db);
       if (followed) {
         batch.delete(followRef);
@@ -297,6 +309,12 @@ export function ArtistProfilePage({
           followersCount: Math.max(0, currentFollowers - 1),
           updatedAt: serverTimestamp(),
         });
+        if (currentFollowing > 0) {
+          batch.update(actorRef, {
+            followingCount: currentFollowing - 1,
+            updatedAt: serverTimestamp(),
+          });
+        }
       } else {
         batch.set(followRef, {
           followerId: firebaseUser.uid,
@@ -305,6 +323,10 @@ export function ArtistProfilePage({
         });
         batch.update(targetRef, {
           followersCount: currentFollowers + 1,
+          updatedAt: serverTimestamp(),
+        });
+        batch.update(actorRef, {
+          followingCount: currentFollowing + 1,
           updatedAt: serverTimestamp(),
         });
       }
@@ -361,12 +383,67 @@ export function ArtistProfilePage({
     setPortfolioDraft('');
   };
 
+  const handleUploadProfilePhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setEditError('');
+    setUploadingPhoto(true);
+    try {
+      const dataUrl = await compressImageToDataUrl(file, {
+        maxWidth: 280,
+        maxHeight: 280,
+        maxLength: 60000,
+        quality: 0.84,
+      });
+      setPhotoURLDraft(dataUrl);
+    } catch (err) {
+      setEditError(err instanceof Error ? err.message : 'Erreur lors du chargement de la photo de profil.');
+    } finally {
+      setUploadingPhoto(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleUploadCoverBanner = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setEditError('');
+    setUploadingBanner(true);
+    try {
+      const dataUrl = await compressImageToDataUrl(file, {
+        maxWidth: 1200,
+        maxHeight: 420,
+        maxLength: 170000,
+        quality: 0.82,
+      });
+      setBannerURLDraft(dataUrl);
+    } catch (err) {
+      setEditError(err instanceof Error ? err.message : 'Erreur lors du chargement de la photo de couverture.');
+    } finally {
+      setUploadingBanner(false);
+      e.target.value = '';
+    }
+  };
+
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isOwner || !artist) return;
     setSaving(true);
     setEditError('');
     try {
+      const cleanPhoto = photoURLDraft.trim();
+      const cleanBanner = bannerURLDraft.trim();
+      if (!isSafeImageUrl(cleanPhoto, 65000)) {
+        setEditError('Photo de profil invalide (importez une image ou une URL https:// valide).');
+        setSaving(false);
+        return;
+      }
+      if (!isSafeImageUrl(cleanBanner, 180000)) {
+        setEditError('Photo de couverture invalide (importez une image ou une URL https:// valide).');
+        setSaving(false);
+        return;
+      }
+
       const profDef = ALL_PROFESSIONS.find((p) => p.code === profession);
       const keepPrivilegedRole = ['ADMIN', 'SUPER_ADMIN', 'MODERATOR'].includes(artist.role);
 
@@ -379,6 +456,8 @@ export function ArtistProfilePage({
         availability,
         skills: skillsList.slice(0, 20),
         portfolioLinks: portfolioLinks.slice(0, 8),
+        photoURL: cleanPhoto,
+        bannerURL: cleanBanner,
         updatedAt: serverTimestamp(),
       };
       if (stageName.trim()) updatePayload.stageName = clampStr(stageName, 80);
@@ -1130,6 +1209,78 @@ export function ArtistProfilePage({
                 {editError}
               </div>
             )}
+
+            {/* Photo de couverture & photo de profil */}
+            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] overflow-hidden">
+              <div className="relative h-28 sm:h-32 bg-[var(--bg-elevated)]">
+                <img
+                  src={resolveAssetUrl(bannerURLDraft, STUDIO_ASSETS.eventShowcase)}
+                  alt="Aperçu de la couverture"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover opacity-85"
+                />
+                <div className="absolute inset-0 bg-black/35 flex items-center justify-center gap-2 p-2">
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-black/70 hover:bg-black/85 border border-white/20 text-[11px] font-semibold text-white cursor-pointer">
+                    <Upload className="w-3.5 h-3.5" />
+                    {uploadingBanner ? 'Chargement...' : 'Changer la couverture'}
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={handleUploadCoverBanner}
+                      className="hidden"
+                    />
+                  </label>
+                  {bannerURLDraft && (
+                    <button
+                      type="button"
+                      onClick={() => setBannerURLDraft('')}
+                      className="px-2.5 py-1.5 rounded-lg bg-black/70 hover:bg-black/85 border border-white/20 text-[11px] text-white/90"
+                    >
+                      Retirer
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="px-4 pb-4 -mt-8 relative flex flex-wrap items-end justify-between gap-3">
+                <div className="flex items-end gap-3">
+                  <div className="w-16 h-16 rounded-xl bg-[var(--bg-elevated)] border-2 border-[var(--bg-canvas)] overflow-hidden shrink-0 flex items-center justify-center text-lg font-bold text-[var(--accent-text)]">
+                    {photoURLDraft ? (
+                      <img
+                        src={photoURLDraft}
+                        alt="Aperçu photo de profil"
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      (stageName || artist.displayName).slice(0, 2).toUpperCase()
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 pb-1">
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle-hover)] border border-[var(--border-subtle)] text-[11px] font-semibold text-[var(--text-primary)] cursor-pointer">
+                      <Upload className="w-3 h-3 text-[var(--accent-text)]" />
+                      {uploadingPhoto ? 'Chargement...' : 'Photo de profil'}
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        onChange={handleUploadProfilePhoto}
+                        className="hidden"
+                      />
+                    </label>
+                    {photoURLDraft && (
+                      <button
+                        type="button"
+                        onClick={() => setPhotoURLDraft('')}
+                        className="text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      >
+                        Retirer
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <p className="text-[10px] text-[var(--text-muted)] pb-1">PNG, JPG ou WebP — optimisé automatiquement</p>
+              </div>
+            </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
