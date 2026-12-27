@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, CheckCircle2, Clock, ExternalLink, Pause, Share2, ShieldCheck, Users, X } from 'lucide-react';
+import { Check, CheckCircle2, Clock, ExternalLink, Pause, Play, Share2, ShieldCheck, Users, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { getYoutubeEmbedUrl } from '../lib/youtube';
 import {
@@ -32,6 +32,8 @@ interface YoutubeWatchModalProps {
 interface YTPlayerInstance {
   destroy?: () => void;
   getPlayerState?: () => number;
+  getCurrentTime?: () => number;
+  getDuration?: () => number;
 }
 
 declare global {
@@ -45,17 +47,19 @@ declare global {
           height?: string | number;
           playerVars?: Record<string, string | number>;
           events?: {
-            onReady?: () => void;
-            onStateChange?: (e: { data: number }) => void;
+            onReady?: (e: { target: YTPlayerInstance }) => void;
+            onStateChange?: (e: { data: number; target: YTPlayerInstance }) => void;
             onError?: () => void;
           };
         }
       ) => YTPlayerInstance;
       PlayerState?: {
+        UNSTARTED: number;
         ENDED: number;
         PLAYING: number;
         PAUSED: number;
         BUFFERING: number;
+        CUED: number;
       };
     };
     onYouTubeIframeAPIReady?: () => void;
@@ -70,7 +74,7 @@ function loadYoutubeIframeApi(): Promise<boolean> {
   if (ytApiPromise) return ytApiPromise;
 
   ytApiPromise = new Promise<boolean>((resolve) => {
-    const timeout = window.setTimeout(() => resolve(false), 2500);
+    const timeout = window.setTimeout(() => resolve(false), 8000);
     const prevCallback = window.onYouTubeIframeAPIReady;
     window.onYouTubeIframeAPIReady = () => {
       window.clearTimeout(timeout);
@@ -85,6 +89,7 @@ function loadYoutubeIframeApi(): Promise<boolean> {
       script.async = true;
       script.onerror = () => {
         window.clearTimeout(timeout);
+        ytApiPromise = null;
         resolve(false);
       };
       document.head.appendChild(script);
@@ -101,22 +106,26 @@ function formatCountdown(seconds: number): string {
   return `${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
 }
 
+type PlaybackPhase = 'waiting' | 'playing' | 'paused' | 'buffering' | 'ended';
+
 export function YoutubeWatchModal({ item, onClose, onSelectArtist, onRewarded }: YoutubeWatchModalProps) {
   const { firebaseUser, isVerifiedMember, setAuthModalOpen } = useAuth();
   const playerMountRef = useRef<HTMLDivElement | null>(null);
   const playerRef = useRef<YTPlayerInstance | null>(null);
   const submittedRef = useRef(false);
   const watchedMsRef = useRef(0);
+  const lastVideoTimeRef = useRef<number | null>(null);
   const lastTickRef = useRef<number>(Date.now());
-  const isPlayingRef = useRef(true);
+  const playbackPhaseRef = useRef<PlaybackPhase>('waiting');
   const alreadyClaimedRef = useRef(false);
   const onRewardedRef = useRef(onRewarded);
   onRewardedRef.current = onRewarded;
 
-  const [useFallbackIframe, setUseFallbackIframe] = useState(false);
+  const [apiUnavailable, setApiUnavailable] = useState(false);
   const [watchedSeconds, setWatchedSeconds] = useState(0);
-  const [isPaused, setIsPaused] = useState(false);
+  const [playbackPhase, setPlaybackPhase] = useState<PlaybackPhase>('waiting');
   const [isTabHidden, setIsTabHidden] = useState(false);
+  const [seekWarning, setSeekWarning] = useState('');
   const [copied, setCopied] = useState(false);
   const [rewardState, setRewardState] = useState<
     | { kind: 'checking' }
@@ -136,6 +145,11 @@ export function YoutubeWatchModal({ item, onClose, onSelectArtist, onRewarded }:
   const uid = firebaseUser?.uid || null;
   const isOwnClip = Boolean(uid && artistId && uid === artistId);
 
+  const setPhase = (next: PlaybackPhase) => {
+    playbackPhaseRef.current = next;
+    setPlaybackPhase(next);
+  };
+
   // Reset state and run anti-fraud pre-check (already claimed for this video?)
   useEffect(() => {
     if (!item) return;
@@ -143,12 +157,13 @@ export function YoutubeWatchModal({ item, onClose, onSelectArtist, onRewarded }:
     submittedRef.current = false;
     alreadyClaimedRef.current = false;
     watchedMsRef.current = 0;
+    lastVideoTimeRef.current = null;
     lastTickRef.current = Date.now();
-    isPlayingRef.current = true;
+    setPhase('waiting');
     setWatchedSeconds(0);
-    setIsPaused(false);
     setIsTabHidden(document.visibilityState !== 'visible');
-    setUseFallbackIframe(false);
+    setApiUnavailable(false);
+    setSeekWarning('');
     setCopied(false);
 
     if (!uid) {
@@ -187,6 +202,9 @@ export function YoutubeWatchModal({ item, onClose, onSelectArtist, onRewarded }:
       const hidden = document.visibilityState !== 'visible';
       setIsTabHidden(hidden);
       lastTickRef.current = Date.now();
+      if (hidden) {
+        lastVideoTimeRef.current = null;
+      }
     };
     document.addEventListener('visibilitychange', onVisibility);
     return () => document.removeEventListener('visibilitychange', onVisibility);
@@ -234,7 +252,7 @@ export function YoutubeWatchModal({ item, onClose, onSelectArtist, onRewarded }:
     }
   };
 
-  // Mount YouTube IFrame API (with automatic fallback iframe if slow/blocked)
+  // Mount official YouTube IFrame API (NEVER auto-count without real playback events)
   useEffect(() => {
     if (!item || !youtubeId) return;
     let cancelled = false;
@@ -242,9 +260,8 @@ export function YoutubeWatchModal({ item, onClose, onSelectArtist, onRewarded }:
     void loadYoutubeIframeApi().then((ready) => {
       if (cancelled) return;
       if (!ready || !playerMountRef.current || !window.YT?.Player) {
-        setUseFallbackIframe(true);
-        isPlayingRef.current = true;
-        setIsPaused(false);
+        setApiUnavailable(true);
+        setPhase('paused');
         return;
       }
 
@@ -258,19 +275,26 @@ export function YoutubeWatchModal({ item, onClose, onSelectArtist, onRewarded }:
           width: '100%',
           height: '100%',
           playerVars: {
-            autoplay: 1,
+            autoplay: 0,
             rel: 0,
             playsinline: 1,
             modestbranding: 1,
             origin: window.location.origin,
           },
           events: {
-            onReady: () => {
-              if (!cancelled) {
-                isPlayingRef.current = true;
-                setIsPaused(false);
-                lastTickRef.current = Date.now();
+            onReady: (event) => {
+              if (cancelled) return;
+              // Never assume playback has started onReady — wait for PLAYING event
+              const YTState = window.YT?.PlayerState;
+              const currentState = event.target?.getPlayerState?.();
+              if (currentState === (YTState ? YTState.PLAYING : 1)) {
+                setPhase('playing');
+                lastVideoTimeRef.current = event.target?.getCurrentTime?.() ?? null;
+              } else {
+                setPhase('waiting');
+                lastVideoTimeRef.current = null;
               }
+              lastTickRef.current = Date.now();
             },
             onStateChange: (event) => {
               if (cancelled) return;
@@ -278,29 +302,53 @@ export function YoutubeWatchModal({ item, onClose, onSelectArtist, onRewarded }:
               const ENDED = YTState ? YTState.ENDED : 0;
               const PLAYING = YTState ? YTState.PLAYING : 1;
               const PAUSED = YTState ? YTState.PAUSED : 2;
+              const BUFFERING = YTState ? YTState.BUFFERING : 3;
+
               if (event.data === PLAYING) {
-                isPlayingRef.current = true;
-                setIsPaused(false);
+                setPhase('playing');
+                setSeekWarning('');
+                const ct = event.target?.getCurrentTime?.();
+                lastVideoTimeRef.current = typeof ct === 'number' ? ct : null;
                 lastTickRef.current = Date.now();
               } else if (event.data === PAUSED) {
-                isPlayingRef.current = false;
-                setIsPaused(true);
+                setPhase('paused');
+                lastVideoTimeRef.current = null;
+              } else if (event.data === BUFFERING) {
+                setPhase('buffering');
+                lastVideoTimeRef.current = null;
               } else if (event.data === ENDED) {
-                isPlayingRef.current = false;
-                watchedMsRef.current = Math.max(watchedMsRef.current, 1000);
-                setWatchedSeconds(REQUIRED_WATCH_SECONDS);
-                void triggerCompletion('VIDEO_ENDED', item);
+                setPhase('ended');
+                lastVideoTimeRef.current = null;
+                // Anti-fraud: prevent skipping straight to the end to trigger ENDED without watching
+                const duration = event.target?.getDuration?.() ?? 0;
+                const watchedSec = watchedMsRef.current / 1000;
+                const minRequiredForEnd =
+                  duration > 0 ? Math.min(REQUIRED_WATCH_SECONDS, Math.max(5, Math.floor(duration * 0.8))) : REQUIRED_WATCH_SECONDS;
+
+                if (watchedSec >= minRequiredForEnd) {
+                  setWatchedSeconds(REQUIRED_WATCH_SECONDS);
+                  void triggerCompletion('VIDEO_ENDED', item);
+                } else {
+                  setSeekWarning(
+                    'Avance rapide détectée : regardez réellement la vidéo (min. 40s ou 80% d’un clip court) pour valider le point.'
+                  );
+                }
+              } else {
+                setPhase('waiting');
+                lastVideoTimeRef.current = null;
               }
             },
             onError: () => {
               if (!cancelled) {
-                setUseFallbackIframe(true);
+                setApiUnavailable(true);
+                setPhase('paused');
               }
             },
           },
         });
       } catch {
-        setUseFallbackIframe(true);
+        setApiUnavailable(true);
+        setPhase('paused');
       }
     });
 
@@ -315,23 +363,62 @@ export function YoutubeWatchModal({ item, onClose, onSelectArtist, onRewarded }:
     };
   }, [itemId, youtubeId]);
 
-  // Real-time anti-fraud countdown timer (clamped Date.now delta <= 1500ms, active tab & playing only)
+  // Strict real-playback countdown timer:
+  // ONLY counts when tab is visible AND YT player reports PLAYING AND video currentTime is truly advancing
   useEffect(() => {
-    if (!item || !uid || isOwnClip) return;
+    if (!item || !uid || isOwnClip || apiUnavailable) return;
     lastTickRef.current = Date.now();
 
     const timer = window.setInterval(() => {
       const now = Date.now();
-      const rawDelta = now - lastTickRef.current;
+      const rawWallDelta = now - lastTickRef.current;
       lastTickRef.current = now;
 
       if (submittedRef.current || alreadyClaimedRef.current) return;
       if (document.visibilityState !== 'visible') return;
-      if (!useFallbackIframe && !isPlayingRef.current) return;
 
-      // Anti-fraud: cap each tick delta so accelerated timers / throttled tabs cannot spoof 40s instantly
-      const safeDelta = Math.max(0, Math.min(rawDelta, 1500));
-      watchedMsRef.current += safeDelta;
+      const player = playerRef.current;
+      if (!player || typeof player.getPlayerState !== 'function') return;
+
+      const PLAYING = window.YT?.PlayerState ? window.YT.PlayerState.PLAYING : 1;
+      const state = player.getPlayerState();
+      if (state !== PLAYING) {
+        if (state === 2 && playbackPhaseRef.current !== 'paused') setPhase('paused');
+        else if (state === 3 && playbackPhaseRef.current !== 'buffering') setPhase('buffering');
+        lastVideoTimeRef.current = null;
+        return;
+      }
+
+      if (playbackPhaseRef.current !== 'playing') {
+        setPhase('playing');
+      }
+
+      // Verify the actual video playback position advanced (rejects frozen/stalled frames & seek jumps)
+      if (typeof player.getCurrentTime === 'function') {
+        const currentTime = player.getCurrentTime();
+        if (typeof currentTime === 'number' && Number.isFinite(currentTime)) {
+          if (lastVideoTimeRef.current === null) {
+            lastVideoTimeRef.current = currentTime;
+            return;
+          }
+          const videoDeltaSec = currentTime - lastVideoTimeRef.current;
+          lastVideoTimeRef.current = currentTime;
+
+          // Ignore if video did not advance (paused/stalled) or user jumped forward/backward on seekbar
+          if (videoDeltaSec <= 0.05 || videoDeltaSec > 2.5) {
+            return;
+          }
+
+          // Count strictly the real played time (capped at 1.5s per tick)
+          const countedMs = Math.min(videoDeltaSec * 1000, Math.min(rawWallDelta, 1500));
+          watchedMsRef.current += Math.max(0, countedMs);
+        } else {
+          return;
+        }
+      } else {
+        return;
+      }
+
       const wholeSec = Math.min(REQUIRED_WATCH_SECONDS, Math.floor(watchedMsRef.current / 1000));
       setWatchedSeconds(wholeSec);
 
@@ -341,13 +428,13 @@ export function YoutubeWatchModal({ item, onClose, onSelectArtist, onRewarded }:
     }, 500);
 
     return () => window.clearInterval(timer);
-  }, [itemId, uid, isOwnClip, useFallbackIframe, item]);
+  }, [itemId, uid, isOwnClip, apiUnavailable, item]);
 
   if (!item) return null;
 
   const progressPct = Math.min(100, Math.round((watchedSeconds / REQUIRED_WATCH_SECONDS) * 100));
   const remainingSec = Math.max(0, REQUIRED_WATCH_SECONDS - watchedSeconds);
-  const timerActive = rewardState.kind === 'counting' && !isTabHidden && (useFallbackIframe || !isPaused);
+  const timerActive = rewardState.kind === 'counting' && !apiUnavailable && !isTabHidden && playbackPhase === 'playing';
 
   return (
     <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
@@ -361,7 +448,7 @@ export function YoutubeWatchModal({ item, onClose, onSelectArtist, onRewarded }:
             <h3 className="text-sm font-semibold text-[var(--text-primary)] truncate">{item.title}</h3>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            {rewardState.kind === 'counting' && (
+            {rewardState.kind === 'counting' && !apiUnavailable && (
               <div
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-mono tabular-nums font-semibold ${
                   timerActive
@@ -369,7 +456,7 @@ export function YoutubeWatchModal({ item, onClose, onSelectArtist, onRewarded }:
                     : 'bg-[var(--bg-canvas)] border-[var(--border-subtle)] text-[var(--text-muted)]'
                 }`}
               >
-                <Clock className="w-3.5 h-3.5" />
+                {timerActive ? <Clock className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
                 <span>{formatCountdown(remainingSec)}</span>
               </div>
             )}
@@ -386,7 +473,7 @@ export function YoutubeWatchModal({ item, onClose, onSelectArtist, onRewarded }:
 
         {/* Video Container */}
         <div className="relative aspect-video bg-black w-full">
-          {useFallbackIframe ? (
+          {apiUnavailable ? (
             <iframe
               src={getYoutubeEmbedUrl(item.youtubeId)}
               title={item.title}
@@ -400,12 +487,22 @@ export function YoutubeWatchModal({ item, onClose, onSelectArtist, onRewarded }:
           )}
 
           {/* Minimal floating countdown badge over video corner */}
-          {rewardState.kind === 'counting' && (
+          {rewardState.kind === 'counting' && !apiUnavailable && (
             <div className="pointer-events-none absolute top-3 left-3 px-2.5 py-1 rounded-lg bg-black/80 border border-white/15 text-white text-[11px] font-mono tabular-nums flex items-center gap-1.5">
               <span
                 className={`w-1.5 h-1.5 rounded-full ${timerActive ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'}`}
               />
-              <span>{timerActive ? `${formatCountdown(remainingSec)} restant` : 'En pause'}</span>
+              <span>
+                {timerActive
+                  ? `${formatCountdown(remainingSec)} restant`
+                  : isTabHidden
+                    ? 'Onglet inactif'
+                    : playbackPhase === 'waiting'
+                      ? 'En attente de lecture'
+                      : playbackPhase === 'buffering'
+                        ? 'Chargement...'
+                        : 'En pause'}
+              </span>
             </div>
           )}
         </div>
@@ -440,24 +537,40 @@ export function YoutubeWatchModal({ item, onClose, onSelectArtist, onRewarded }:
             <p className="text-xs text-[var(--text-muted)]">Vérification de l’éligibilité anti-fraude...</p>
           )}
 
-          {(rewardState.kind === 'counting' || rewardState.kind === 'submitting') && (
+          {rewardState.kind === 'counting' && apiUnavailable && (
+            <p className="text-xs text-amber-700 dark:text-amber-300 leading-relaxed">
+              Le suivi automatique de lecture YouTube est indisponible (script bloqué ou réseau restreint). Pour éviter les abus, le compteur ne tourne pas sans contrôle réel de lecture.
+            </p>
+          )}
+
+          {((rewardState.kind === 'counting' && !apiUnavailable) || rewardState.kind === 'submitting') && (
             <div className="space-y-1.5">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="inline-flex items-center gap-1.5 text-[var(--text-primary)] font-medium">
-                  {isTabHidden ? (
-                    <>
-                      <Pause className="w-3.5 h-3.5 text-amber-500" />
-                      Onglet inactif — le compte à rebours reprend dès votre retour
-                    </>
-                  ) : isPaused && !useFallbackIframe ? (
-                    <>
-                      <Pause className="w-3.5 h-3.5 text-amber-500" />
-                      Lecture en pause — relancez la vidéo pour continuer
-                    </>
-                  ) : rewardState.kind === 'submitting' ? (
+                  {rewardState.kind === 'submitting' ? (
                     <>
                       <Clock className="w-3.5 h-3.5 text-[var(--accent-text)] animate-spin" />
                       Validation sécurisée du point...
+                    </>
+                  ) : isTabHidden ? (
+                    <>
+                      <Pause className="w-3.5 h-3.5 text-amber-500" />
+                      Onglet inactif — le compteur est en pause
+                    </>
+                  ) : playbackPhase === 'waiting' ? (
+                    <>
+                      <Play className="w-3.5 h-3.5 text-[var(--accent-text)]" />
+                      Lancez la vidéo pour démarrer le compte à rebours
+                    </>
+                  ) : playbackPhase === 'buffering' ? (
+                    <>
+                      <Clock className="w-3.5 h-3.5 text-amber-500" />
+                      Chargement de la vidéo — compteur en pause
+                    </>
+                  ) : playbackPhase === 'paused' ? (
+                    <>
+                      <Pause className="w-3.5 h-3.5 text-amber-500" />
+                      Vidéo en pause — relancez la lecture pour continuer
                     </>
                   ) : (
                     <>
@@ -476,9 +589,12 @@ export function YoutubeWatchModal({ item, onClose, onSelectArtist, onRewarded }:
                   style={{ width: `${progressPct}%` }}
                 />
               </div>
+              {seekWarning && (
+                <p className="text-[11px] text-amber-700 dark:text-amber-300 font-medium">{seekWarning}</p>
+              )}
               <p className="text-[11px] text-[var(--text-muted)] inline-flex items-center gap-1">
                 <ShieldCheck className="w-3 h-3 shrink-0" />
-                Protection anti-fraude active · 1 point maximum par vidéo unique
+                Compteur lié à la lecture réelle · 1 point max par vidéo unique
               </p>
             </div>
           )}
