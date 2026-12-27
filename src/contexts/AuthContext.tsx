@@ -180,7 +180,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const refreshProfile = useCallback(async () => {
     if (auth.currentUser) {
       await auth.currentUser.reload();
-      setFirebaseUser({ ...auth.currentUser } as User);
+      setFirebaseUser(auth.currentUser);
       await loadUserRecords(auth.currentUser);
     }
   }, [loadUserRecords]);

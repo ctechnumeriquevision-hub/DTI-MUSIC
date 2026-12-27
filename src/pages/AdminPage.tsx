@@ -13,7 +13,7 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { GoogleAuthProvider, signInWithPopup, signOut } from 'firebase/auth';
+import { browserPopupRedirectResolver, GoogleAuthProvider, signInWithPopup, signOut } from 'firebase/auth';
 import { Award, CheckCircle2, Database, DollarSign, FolderKanban, Image as ImageIcon, Keyboard, Layers, Plus, RotateCcw, Shield, Sparkles, Star, Trash2, Upload, Users } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { STUDIO_ASSETS } from '../lib/assets';
@@ -234,7 +234,7 @@ export function AdminPage({
       provider.setCustomParameters({
         prompt: 'select_account',
       });
-      const cred = await signInWithPopup(auth, provider);
+      const cred = await signInWithPopup(auth, provider, browserPopupRedirectResolver);
       const email = cred.user.email?.toLowerCase() || '';
       if (!cred.user.emailVerified || email !== BOOTSTRAP_ADMIN_EMAIL.toLowerCase()) {
         await signOut(auth);
@@ -243,16 +243,36 @@ export function AdminPage({
         );
         return;
       }
+      await cred.user.getIdToken(true);
       await refreshProfile();
       onRefresh();
     } catch (err) {
       const code = (err as { code?: string })?.code || '';
+      console.error('Admin Google sign-in error:', code, err);
       if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
         setAdminAuthError('Connexion Google annulée.');
       } else if (code === 'auth/popup-blocked') {
         setAdminAuthError('La fenêtre Google a été bloquée par le navigateur. Autorisez les pop-ups puis réessayez.');
+      } else if (code === 'auth/unauthorized-domain') {
+        setAdminAuthError(
+          'Ce domaine n’est pas encore autorisé dans Firebase Authentication (Domaine autorisé).'
+        );
+      } else if (code === 'auth/operation-not-allowed') {
+        setAdminAuthError(
+          'La connexion Google n’est pas activée dans la console Firebase Authentication.'
+        );
+      } else if (code === 'auth/account-exists-with-different-credential') {
+        setAdminAuthError(
+          'Cet email existe déjà avec une autre méthode de connexion (email/mot de passe).'
+        );
+      } else if (code === 'auth/network-request-failed') {
+        setAdminAuthError('Erreur réseau. Vérifiez votre connexion Internet et réessayez.');
       } else {
-        setAdminAuthError('Impossible de vérifier la connexion Google administrateur.');
+        setAdminAuthError(
+          code
+            ? `Impossible de vérifier la connexion Google administrateur (${code}).`
+            : 'Impossible de vérifier la connexion Google administrateur.'
+        );
       }
     } finally {
       setAdminAuthLoading(false);
