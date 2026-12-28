@@ -408,12 +408,11 @@ export async function seedDtiPlatformData(adminUid: string, adminName: string): 
     ];
 
     for (const ch of challenges) {
-      const { id, ...challengeData } = ch;
-      const ref = doc(db, 'challenges', id);
+      const ref = doc(db, 'challenges', ch.id);
       const snap = await getDoc(ref);
       if (!snap.exists()) {
         await setDoc(ref, {
-          ...challengeData,
+          ...ch,
           participantsCount: 0,
           createdAt: serverTimestamp(),
         });
@@ -470,15 +469,14 @@ export async function seedDtiPlatformData(adminUid: string, adminName: string): 
     ];
 
     for (const pr of seedProjects) {
-      const { id, ...projectData } = pr;
-      const ref = doc(db, 'projects', id);
+      const ref = doc(db, 'projects', pr.id);
       const snap = await getDoc(ref);
       if (!snap.exists()) {
         await setDoc(ref, {
           ownerId: adminUid,
           ownerName: adminName || 'Direction DTI Production',
           ownerProfession: 'PRODUCTEUR',
-          ...projectData,
+          ...pr,
           membersCount: 1,
           tasksTotal: 0,
           tasksCompleted: 0,
@@ -486,9 +484,9 @@ export async function seedDtiPlatformData(adminUid: string, adminName: string): 
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
-        await setDoc(doc(db, 'projects', id, 'members', adminUid), {
+        await setDoc(doc(db, 'projects', pr.id, 'members', adminUid), {
           userId: adminUid,
-          projectId: id,
+          projectId: pr.id,
           userName: adminName || 'Direction DTI Production',
           profession: 'PRODUCTEUR',
           projectRole: 'MANAGER',
@@ -523,12 +521,11 @@ export async function seedDtiPlatformData(adminUid: string, adminName: string): 
     ];
 
     for (const art of articles) {
-      const { id, ...articleData } = art;
-      const ref = doc(db, 'mediaArticles', id);
+      const ref = doc(db, 'mediaArticles', art.id);
       const snap = await getDoc(ref);
       if (!snap.exists()) {
         await setDoc(ref, {
-          ...articleData,
+          ...art,
           createdAt: serverTimestamp(),
         });
         created++;
@@ -564,12 +561,11 @@ export async function seedDtiPlatformData(adminUid: string, adminName: string): 
     ];
 
     for (const ev of events) {
-      const { id, ...eventData } = ev;
-      const ref = doc(db, 'events', id);
+      const ref = doc(db, 'events', ev.id);
       const snap = await getDoc(ref);
       if (!snap.exists()) {
         await setDoc(ref, {
-          ...eventData,
+          ...ev,
           createdAt: serverTimestamp(),
         });
         created++;
