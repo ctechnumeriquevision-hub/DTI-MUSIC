@@ -462,7 +462,7 @@ export interface ClipViewReward {
   youtubeId: string;
   userId: string;
   watchSeconds: number;
-  reason: 'WATCH_40S' | 'VIDEO_ENDED';
+  reason: 'WATCH_55S' | 'WATCH_40S' | 'VIDEO_ENDED';
   campaignId?: string;
   createdAt?: unknown;
 }
@@ -704,6 +704,7 @@ export interface AdminSettings {
   remunerationRateNote?: string;
   brandName?: string;
   brandLogoUrl?: string;
+  androidApkUrl?: string;
   updatedAt?: unknown;
 }
 

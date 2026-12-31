@@ -26,6 +26,7 @@ export const auth = (() => {
     return getAuth(app);
   }
 })();
+auth.languageCode = 'fr';
 
 export const BOOTSTRAP_ADMIN_EMAIL = 'ctechnumeriquevision@gmail.com';
 

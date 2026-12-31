@@ -109,7 +109,9 @@ function formatCountdown(seconds: number): string {
 type PlaybackPhase = 'waiting' | 'playing' | 'paused' | 'buffering' | 'ended';
 
 export function YoutubeWatchModal({ item, onClose, onSelectArtist, onRewarded }: YoutubeWatchModalProps) {
-  const { firebaseUser, isVerifiedMember, setAuthModalOpen } = useAuth();
+  const { firebaseUser, isVerifiedMember, hasGoogleAccount, linkGoogleAccount, signInWithGoogle, setAuthModalOpen } = useAuth();
+  const [linkingGoogle, setLinkingGoogle] = useState(false);
+  const [googleLinkError, setGoogleLinkError] = useState('');
   const playerMountRef = useRef<HTMLDivElement | null>(null);
   const playerRef = useRef<YTPlayerInstance | null>(null);
   const submittedRef = useRef(false);
@@ -135,6 +137,7 @@ export function YoutubeWatchModal({ item, onClose, onSelectArtist, onRewarded }:
     | { kind: 'already' }
     | { kind: 'own' }
     | { kind: 'guest' }
+    | { kind: 'needs_google' }
     | { kind: 'error'; message: string }
   >({ kind: 'checking' });
 
@@ -164,10 +167,15 @@ export function YoutubeWatchModal({ item, onClose, onSelectArtist, onRewarded }:
     setIsTabHidden(document.visibilityState !== 'visible');
     setApiUnavailable(false);
     setSeekWarning('');
+    setGoogleLinkError('');
     setCopied(false);
 
     if (!uid) {
       setRewardState({ kind: 'guest' });
+      return;
+    }
+    if (!hasGoogleAccount) {
+      setRewardState({ kind: 'needs_google' });
       return;
     }
     if (uid === artistId) {
@@ -194,7 +202,7 @@ export function YoutubeWatchModal({ item, onClose, onSelectArtist, onRewarded }:
     return () => {
       cancelled = true;
     };
-  }, [itemId, youtubeId, uid, artistId, campaignId, item]);
+  }, [itemId, youtubeId, uid, artistId, campaignId, hasGoogleAccount, item]);
 
   // Listen to tab visibility for strict anti-fraud pause
   useEffect(() => {
@@ -210,10 +218,14 @@ export function YoutubeWatchModal({ item, onClose, onSelectArtist, onRewarded }:
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, []);
 
-  const triggerCompletion = async (reason: 'WATCH_40S' | 'VIDEO_ENDED', currentItem: WatchableYoutubeItem) => {
+  const triggerCompletion = async (reason: 'WATCH_55S' | 'VIDEO_ENDED', currentItem: WatchableYoutubeItem) => {
     if (submittedRef.current || alreadyClaimedRef.current) return;
     if (!uid || !isVerifiedMember) {
       setRewardState({ kind: 'guest' });
+      return;
+    }
+    if (!hasGoogleAccount) {
+      setRewardState({ kind: 'needs_google' });
       return;
     }
     if (uid === currentItem.artistId) {
@@ -330,7 +342,7 @@ export function YoutubeWatchModal({ item, onClose, onSelectArtist, onRewarded }:
                   void triggerCompletion('VIDEO_ENDED', item);
                 } else {
                   setSeekWarning(
-                    'Avance rapide détectée : regardez réellement la vidéo (min. 40s ou 80% d’un clip court) pour valider le point.'
+                    'Avance rapide détectée : regardez réellement la vidéo (min. 55s ou 80% d’un clip court) pour valider le point.'
                   );
                 }
               } else {
@@ -366,7 +378,7 @@ export function YoutubeWatchModal({ item, onClose, onSelectArtist, onRewarded }:
   // Strict real-playback countdown timer:
   // ONLY counts when tab is visible AND YT player reports PLAYING AND video currentTime is truly advancing
   useEffect(() => {
-    if (!item || !uid || isOwnClip || apiUnavailable) return;
+    if (!item || !uid || !hasGoogleAccount || isOwnClip || apiUnavailable) return;
     lastTickRef.current = Date.now();
 
     const timer = window.setInterval(() => {
@@ -423,12 +435,12 @@ export function YoutubeWatchModal({ item, onClose, onSelectArtist, onRewarded }:
       setWatchedSeconds(wholeSec);
 
       if (wholeSec >= REQUIRED_WATCH_SECONDS) {
-        void triggerCompletion('WATCH_40S', item);
+        void triggerCompletion('WATCH_55S', item);
       }
     }, 500);
 
     return () => window.clearInterval(timer);
-  }, [itemId, uid, isOwnClip, apiUnavailable, item]);
+  }, [itemId, uid, hasGoogleAccount, isOwnClip, apiUnavailable, item]);
 
   if (!item) return null;
 
@@ -512,18 +524,85 @@ export function YoutubeWatchModal({ item, onClose, onSelectArtist, onRewarded }:
           {rewardState.kind === 'guest' && (
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="text-[var(--text-muted)]">
-                Connectez-vous pour activer le compte à rebours et gagner 1 point après 40 secondes.
+                Connectez-vous avec votre compte Google (YouTube) pour activer le compteur de vues.
               </span>
               <button
                 type="button"
-                onClick={() => {
-                  onClose();
-                  setAuthModalOpen(true);
+                onClick={async () => {
+                  setGoogleLinkError('');
+                  setLinkingGoogle(true);
+                  try {
+                    await signInWithGoogle();
+                  } catch {
+                    onClose();
+                    setAuthModalOpen(true);
+                  } finally {
+                    setLinkingGoogle(false);
+                  }
                 }}
-                className="px-3 py-1 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-[11px] font-semibold shrink-0"
+                disabled={linkingGoogle}
+                className="px-3 py-1.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-[11px] font-semibold shrink-0 disabled:opacity-60"
               >
-                Se connecter
+                {linkingGoogle ? 'Connexion...' : 'Continuer avec Google'}
               </button>
+            </div>
+          )}
+
+          {rewardState.kind === 'needs_google' && (
+            <div className="space-y-2 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-amber-700 dark:text-amber-300 font-medium">
+                  Compte Google requis pour compter cette vue YouTube et gagner +1 point.
+                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={linkingGoogle}
+                    onClick={async () => {
+                      setGoogleLinkError('');
+                      setLinkingGoogle(true);
+                      try {
+                        await linkGoogleAccount();
+                      } catch (err) {
+                        const code = (err as { code?: string })?.code || '';
+                        if (code === 'auth/credential-already-in-use' || code === 'auth/email-already-in-use') {
+                          setGoogleLinkError('Ce compte Google est déjà utilisé sur un autre profil. Cliquez sur « Utiliser ce compte Google ».');
+                        } else {
+                          setGoogleLinkError('Association Google annulée ou bloquée par le navigateur.');
+                        }
+                      } finally {
+                        setLinkingGoogle(false);
+                      }
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-[11px] font-semibold disabled:opacity-60"
+                  >
+                    {linkingGoogle ? 'Association...' : 'Associer mon compte Google'}
+                  </button>
+                  {googleLinkError && (
+                    <button
+                      type="button"
+                      disabled={linkingGoogle}
+                      onClick={async () => {
+                        setGoogleLinkError('');
+                        setLinkingGoogle(true);
+                        try {
+                          await signInWithGoogle();
+                        } catch {
+                          setGoogleLinkError('Impossible de basculer sur le compte Google.');
+                        } finally {
+                          setLinkingGoogle(false);
+                        }
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] font-semibold text-[var(--text-primary)]"
+                    >
+                      Utiliser ce compte Google
+                    </button>
+                  )}
+                </div>
+              </div>
+              {googleLinkError && (
+                <p className="text-[11px] text-red-600 dark:text-red-400">{googleLinkError}</p>
+              )}
             </div>
           )}
 

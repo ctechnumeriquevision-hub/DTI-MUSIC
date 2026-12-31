@@ -14,7 +14,7 @@ import {
   where,
 } from 'firebase/firestore';
 import { browserPopupRedirectResolver, GoogleAuthProvider, signInWithPopup, signOut } from 'firebase/auth';
-import { Award, CheckCircle2, Database, DollarSign, FolderKanban, Image as ImageIcon, Keyboard, Layers, Plus, RotateCcw, Shield, Sparkles, Star, Trash2, Upload, Users } from 'lucide-react';
+import { Award, BadgeCheck, CheckCircle2, Database, DollarSign, FolderKanban, Image as ImageIcon, Keyboard, Layers, Plus, RotateCcw, Shield, Smartphone, Star, Trash2, Upload, Users } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { STUDIO_ASSETS } from '../lib/assets';
 import { auth, BOOTSTRAP_ADMIN_EMAIL, clampStr, db, formatDateFr, formatFcfa } from '../lib/firebase';
@@ -54,16 +54,13 @@ const DEFAULT_BRAND_NAME = 'DTI MUSIC';
 const SLIDE_TARGET_OPTIONS: Array<{ value: HeroSlideTarget; label: string }> = [
   { value: 'clips', label: 'Clips & Campagnes YouTube' },
   { value: 'discovery', label: 'Découverte' },
-  { value: 'projects', label: 'Projets & Collabs' },
-  { value: 'community', label: 'Social / Communauté' },
-  { value: 'campaigns', label: 'Packs promotionnels' },
 ];
 
 const DEFAULT_ADMIN_SLIDES: HeroSlide[] = [
   {
     id: 'slide-1',
-    title: 'DTI MUSIC — La plateforme des talents indépendants',
-    subtitle: 'Publiez vos morceaux, partagez vos clips YouTube et faites découvrir votre univers à la communauté.',
+    title: 'DTI MUSIC — Vos clips en lumière',
+    subtitle: 'Partagez votre lien YouTube et faites découvrir votre univers.',
     imageUrl: '',
     ctaLabel: 'Voir les clips',
     ctaTarget: 'clips',
@@ -72,8 +69,8 @@ const DEFAULT_ADMIN_SLIDES: HeroSlide[] = [
   },
   {
     id: 'slide-2',
-    title: 'Gagnez des points de visionnage réels',
-    subtitle: 'Regardez un clip pendant 40 secondes pour obtenir 1 point et propulser vos propres vidéos YouTube.',
+    title: '1 visionnage Google = 1 point',
+    subtitle: 'Regardez 55 secondes avec votre compte Google et lancez votre campagne.',
     imageUrl: '',
     ctaLabel: 'Explorer les campagnes',
     ctaTarget: 'clips',
@@ -82,11 +79,11 @@ const DEFAULT_ADMIN_SLIDES: HeroSlide[] = [
   },
   {
     id: 'slide-3',
-    title: 'Collaborez et suivez vos artistes préférés',
-    subtitle: 'Rejoignez des projets musicaux, échangez avec la communauté et développez votre réseau artistique.',
+    title: 'Profil artiste certifié',
+    subtitle: 'Ajoutez votre photo, votre couverture et rassemblez vos abonnés.',
     imageUrl: '',
-    ctaLabel: 'Découvrir les projets',
-    ctaTarget: 'projects',
+    ctaLabel: 'Découvrir',
+    ctaTarget: 'discovery',
     order: 2,
     active: true,
   },
@@ -148,9 +145,10 @@ export function AdminPage({
   // Payout reference inputs
   const [trxRefs, setTrxRefs] = useState<Record<string, string>>({});
 
-  // Branding config (logo & brand name next to main logo)
+  // Branding & Android app download config
   const [brandNameDraft, setBrandNameDraft] = useState(adminSettings?.brandName || DEFAULT_BRAND_NAME);
   const [brandLogoDraft, setBrandLogoDraft] = useState(adminSettings?.brandLogoUrl || '');
+  const [androidApkUrlDraft, setAndroidApkUrlDraft] = useState(adminSettings?.androidApkUrl || '');
   const [savingBranding, setSavingBranding] = useState(false);
 
   // Editorial forms
@@ -172,6 +170,7 @@ export function AdminPage({
       setRemunerationActive(adminSettings.remunerationActive);
       setBrandNameDraft(adminSettings.brandName || DEFAULT_BRAND_NAME);
       setBrandLogoDraft(adminSettings.brandLogoUrl || '');
+      setAndroidApkUrlDraft(adminSettings.androidApkUrl || '');
     }
   }, [adminSettings]);
 
@@ -233,6 +232,7 @@ export function AdminPage({
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({
         prompt: 'select_account',
+        hl: 'fr',
       });
       const cred = await signInWithPopup(auth, provider, browserPopupRedirectResolver);
       const email = cred.user.email?.toLowerCase() || '';
@@ -369,6 +369,7 @@ export function AdminPage({
           'Répartition configurée par la direction DTI sur recettes réelles.',
         brandName: clampStr(adminSettings?.brandName || DEFAULT_BRAND_NAME, 60) || DEFAULT_BRAND_NAME,
         brandLogoUrl: adminSettings?.brandLogoUrl || '',
+        androidApkUrl: adminSettings?.androidApkUrl || '',
         updatedAt: serverTimestamp(),
       });
       await addDoc(collection(db, 'systemLogs'), {
@@ -411,12 +412,17 @@ export function AdminPage({
     setFeedback('');
     const cleanName = clampStr(brandNameDraft, 60);
     const cleanLogo = brandLogoDraft.trim();
+    const cleanApkUrl = clampStr(androidApkUrlDraft, 500);
     if (!cleanName) {
       setError('Le nom affiché à côté du logo ne peut pas être vide.');
       return;
     }
     if (!isSafeImageUrl(cleanLogo, 180000)) {
       setError('URL de logo invalide. Importez une image (PNG/JPG/WebP) ou saisissez une URL https://.');
+      return;
+    }
+    if (cleanApkUrl && !/^https:\/\/.+/.test(cleanApkUrl)) {
+      setError('Le lien de téléchargement Android (.apk) doit commencer par https://.');
       return;
     }
 
@@ -439,19 +445,20 @@ export function AdminPage({
           'Répartition configurée par la direction DTI sur recettes réelles.',
         brandName: cleanName,
         brandLogoUrl: cleanLogo,
+        androidApkUrl: cleanApkUrl,
         updatedAt: serverTimestamp(),
       });
       await addDoc(collection(db, 'systemLogs'), {
         actorId: firebaseUser.uid,
         action: 'UPDATE_BRANDING',
-        details: `Nom: ${cleanName} · Logo personnalisé: ${cleanLogo ? 'oui' : 'défaut'}`,
+        details: `Nom: ${cleanName} · Logo personnalisé: ${cleanLogo ? 'oui' : 'défaut'} · APK Android: ${cleanApkUrl ? 'configuré' : 'PWA'}`,
         createdAt: serverTimestamp(),
       });
       onBrandingUpdated?.(cleanName, cleanLogo);
-      setFeedback(`Identité enregistrée : « ${cleanName} » est maintenant visible partout sur la plateforme.`);
+      setFeedback(`Identité et lien Android enregistrés : « ${cleanName} » est à jour.`);
       onRefresh();
     } catch {
-      setError('Impossible de sauvegarder le logo et le nom. Vérifiez que votre compte admin est bien vérifié.');
+      setError('Impossible de sauvegarder le logo, le nom ou le lien APK. Vérifiez que votre compte admin est bien vérifié.');
     } finally {
       setSavingBranding(false);
     }
@@ -481,6 +488,7 @@ export function AdminPage({
           'Répartition configurée par la direction DTI sur recettes réelles.',
         brandName: DEFAULT_BRAND_NAME,
         brandLogoUrl: '',
+        androidApkUrl: adminSettings?.androidApkUrl || '',
         updatedAt: serverTimestamp(),
       });
       onBrandingUpdated?.(DEFAULT_BRAND_NAME, '');
@@ -633,6 +641,7 @@ export function AdminPage({
           'Répartition configurée par la direction DTI sur recettes réelles.',
         brandName: clampStr(adminSettings?.brandName || DEFAULT_BRAND_NAME, 60) || DEFAULT_BRAND_NAME,
         brandLogoUrl: adminSettings?.brandLogoUrl || '',
+        androidApkUrl: adminSettings?.androidApkUrl || '',
         updatedAt: serverTimestamp(),
       });
 
@@ -942,7 +951,7 @@ export function AdminPage({
           disabled={seeding}
           className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-xs font-semibold text-white whitespace-nowrap shrink-0"
         >
-          <Sparkles className="w-4 h-4" />
+          <Database className="w-4 h-4" />
           {seeding ? 'Initialisation...' : 'Initialiser catalogue & packs DTI'}
         </button>
       </div>
@@ -1015,7 +1024,7 @@ export function AdminPage({
 
           <div className="p-6 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-3">
             <h2 className="text-base font-bold text-[var(--text-primary)] flex items-center gap-2">
-              <Users className="w-4 h-4 text-[var(--accent-text)]" /> Derniers membres & artistes
+              <Users className="w-4 h-4 text-[var(--accent-text)]" /> Artistes & Certifications ({users.length})
             </h2>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
@@ -1024,17 +1033,48 @@ export function AdminPage({
                     <th className="py-2 pr-4">Nom / Scène</th>
                     <th className="py-2 pr-4">Type</th>
                     <th className="py-2 pr-4">Pays</th>
-                    <th className="py-2 pr-4">Éligibilité adulte</th>
+                    <th className="py-2 pr-4">Certification</th>
                     <th className="py-2">Inscription</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border-faint)]">
-                  {users.slice(0, 10).map((u) => (
+                  {users.slice(0, 20).map((u) => (
                     <tr key={u.uid}>
-                      <td className="py-2.5 pr-4 font-medium text-[var(--text-primary)]">{u.stageName || u.displayName}</td>
+                      <td className="py-2.5 pr-4 font-medium text-[var(--text-primary)]">
+                        <span className="inline-flex items-center gap-1.5">
+                          {u.stageName || u.displayName}
+                          {u.verified && <BadgeCheck className="w-3.5 h-3.5 text-sky-500 shrink-0" />}
+                        </span>
+                      </td>
                       <td className="py-2.5 pr-4 text-[var(--text-muted)]">{u.accountType}</td>
                       <td className="py-2.5 pr-4 text-[var(--text-muted)]">{u.country}</td>
-                      <td className="py-2.5 pr-4 text-[var(--accent-text)]">{u.isAdultEligible ? 'Éligible' : 'Mineur'}</td>
+                      <td className="py-2.5 pr-4">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await updateDoc(doc(db, 'users', u.uid), {
+                                verified: !u.verified,
+                                updatedAt: serverTimestamp(),
+                              });
+                              setFeedback(
+                                `${u.stageName || u.displayName} : certification ${!u.verified ? 'activée' : 'retirée'}.`
+                              );
+                              onRefresh();
+                            } catch {
+                              setError('Impossible de modifier la certification.');
+                            }
+                          }}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
+                            u.verified
+                              ? 'bg-sky-500/15 text-sky-600 dark:text-sky-400 hover:bg-sky-500/25'
+                              : 'bg-[var(--bg-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                          }`}
+                        >
+                          <BadgeCheck className="w-3 h-3" />
+                          {u.verified ? 'Certifié' : 'Certifier'}
+                        </button>
+                      </td>
                       <td className="py-2.5 text-[var(--text-muted)]">{formatDateFr(u.createdAt)}</td>
                     </tr>
                   ))}
@@ -1142,6 +1182,24 @@ export function AdminPage({
               )}
             </div>
 
+            <div className="pt-2 border-t border-[var(--border-faint)] space-y-2">
+              <label htmlFor="dti-android-apk-url" className="block text-xs font-medium text-[var(--text-primary)]">
+                Lien APK Android officiel (optionnel, https://...)
+              </label>
+              <input
+                id="dti-android-apk-url"
+                type="url"
+                maxLength={500}
+                value={androidApkUrlDraft}
+                onChange={(e) => setAndroidApkUrlDraft(e.target.value)}
+                placeholder="https://github.com/.../releases/download/.../dti-music.apk"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
+              />
+              <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                Lorsque ce lien est renseigné, les utilisateurs Android qui appuient sur la flèche de téléchargement téléchargent directement le fichier <span className="font-mono">.apk</span>. S’il est vide, la flèche installe la version Web Android. Sur iPhone, les utilisateurs restent automatiquement sur la version Web.
+              </p>
+            </div>
+
             <div className="flex flex-wrap items-center gap-3 pt-1">
               <button
                 type="submit"
@@ -1153,49 +1211,71 @@ export function AdminPage({
             </div>
           </form>
 
-          <div className="lg:col-span-5 p-6 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-4">
-            <h2 className="text-lg font-bold text-[var(--text-primary)] flex items-center gap-2">
-              <Keyboard className="w-5 h-5 text-[var(--accent-text)]" />
-              Raccourci clavier Console Admin
-            </h2>
-            <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-              Ouvrez directement cet espace d’administration depuis n’importe quelle page de la plateforme sans passer par les menus.
-            </p>
-            <div className="space-y-3 pt-1">
-              <div className="p-3.5 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)] flex items-center justify-between gap-3">
-                <span className="text-xs text-[var(--text-muted)]">Windows / Linux</span>
-                <span className="inline-flex items-center gap-1 font-mono text-xs text-[var(--text-primary)]">
-                  <kbd className="px-2 py-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)]">Ctrl</kbd>
-                  <span>+</span>
-                  <kbd className="px-2 py-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)]">Maj</kbd>
-                  <span>+</span>
-                  <kbd className="px-2 py-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)]">A</kbd>
-                </span>
+          <div className="lg:col-span-5 space-y-5">
+            <div className="p-6 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-4">
+              <h2 className="text-lg font-bold text-[var(--text-primary)] flex items-center gap-2">
+                <Keyboard className="w-5 h-5 text-[var(--accent-text)]" />
+                Raccourci clavier Console Admin
+              </h2>
+              <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+                Ouvrez directement cet espace d’administration depuis n’importe quelle page de la plateforme sans passer par les menus.
+              </p>
+              <div className="space-y-3 pt-1">
+                <div className="p-3.5 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)] flex items-center justify-between gap-3">
+                  <span className="text-xs text-[var(--text-muted)]">Windows / Linux</span>
+                  <span className="inline-flex items-center gap-1 font-mono text-xs text-[var(--text-primary)]">
+                    <kbd className="px-2 py-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)]">Ctrl</kbd>
+                    <span>+</span>
+                    <kbd className="px-2 py-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)]">Maj</kbd>
+                    <span>+</span>
+                    <kbd className="px-2 py-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)]">A</kbd>
+                  </span>
+                </div>
+                <div className="p-3.5 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)] flex items-center justify-between gap-3">
+                  <span className="text-xs text-[var(--text-muted)]">Mac</span>
+                  <span className="inline-flex items-center gap-1 font-mono text-xs text-[var(--text-primary)]">
+                    <kbd className="px-2 py-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)]">⌘</kbd>
+                    <span>+</span>
+                    <kbd className="px-2 py-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)]">Maj</kbd>
+                    <span>+</span>
+                    <kbd className="px-2 py-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)]">A</kbd>
+                  </span>
+                </div>
+                <div className="p-3.5 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)] flex items-center justify-between gap-3">
+                  <span className="text-xs text-[var(--text-muted)]">Alternative rapide</span>
+                  <span className="inline-flex items-center gap-1 font-mono text-xs text-[var(--text-primary)]">
+                    <kbd className="px-2 py-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)]">Alt</kbd>
+                    <span>+</span>
+                    <kbd className="px-2 py-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)]">Maj</kbd>
+                    <span>+</span>
+                    <kbd className="px-2 py-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)]">A</kbd>
+                  </span>
+                </div>
               </div>
-              <div className="p-3.5 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)] flex items-center justify-between gap-3">
-                <span className="text-xs text-[var(--text-muted)]">Mac</span>
-                <span className="inline-flex items-center gap-1 font-mono text-xs text-[var(--text-primary)]">
-                  <kbd className="px-2 py-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)]">⌘</kbd>
-                  <span>+</span>
-                  <kbd className="px-2 py-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)]">Maj</kbd>
-                  <span>+</span>
-                  <kbd className="px-2 py-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)]">A</kbd>
-                </span>
-              </div>
-              <div className="p-3.5 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)] flex items-center justify-between gap-3">
-                <span className="text-xs text-[var(--text-muted)]">Alternative rapide</span>
-                <span className="inline-flex items-center gap-1 font-mono text-xs text-[var(--text-primary)]">
-                  <kbd className="px-2 py-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)]">Alt</kbd>
-                  <span>+</span>
-                  <kbd className="px-2 py-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)]">Maj</kbd>
-                  <span>+</span>
-                  <kbd className="px-2 py-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-subtle)]">A</kbd>
-                </span>
+              <p className="text-[11px] text-[var(--text-muted)]">
+                Le raccourci est automatiquement désactivé lorsque vous tapez dans un champ texte ou formulaire.
+              </p>
+            </div>
+
+            <div className="p-6 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] space-y-3">
+              <h2 className="text-base font-bold text-[var(--text-primary)] flex items-center gap-2">
+                <Smartphone className="w-4 h-4 text-[var(--accent-text)]" />
+                Connexion base de données Android
+              </h2>
+              <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+                Pour que votre application Android native partage exactement les mêmes comptes, clips, points et profils, utilisez ces identifiants Firebase :
+              </p>
+              <div className="space-y-2 text-[11px]">
+                <div className="p-2.5 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)]">
+                  <span className="text-[var(--text-muted)] block">Projet Firebase</span>
+                  <code className="font-mono text-[var(--text-primary)] select-all">gen-lang-client-0832174179</code>
+                </div>
+                <div className="p-2.5 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)]">
+                  <span className="text-[var(--text-muted)] block">Base Firestore partagée</span>
+                  <code className="font-mono text-[var(--text-primary)] break-all select-all">ai-studio-fb09dacb-009b-44d3-a0c0-5265b41b8413</code>
+                </div>
               </div>
             </div>
-            <p className="text-[11px] text-[var(--text-muted)]">
-              Le raccourci est automatiquement désactivé lorsque vous tapez dans un champ texte ou formulaire.
-            </p>
           </div>
         </div>
       )}

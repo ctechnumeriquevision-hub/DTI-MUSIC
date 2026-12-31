@@ -26,6 +26,14 @@ service cloud.firestore {
         request.auth.token.firebase.sign_in_provider == 'password'
       );
     }
+    function hasGoogleAccount() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && (
+          request.auth.token.firebase.sign_in_provider == 'google.com' ||
+          'google.com' in request.auth.token.firebase.identities
+        );
+    }
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
     }
@@ -557,7 +565,7 @@ service cloud.firestore {
 
     function isValidAdminSetting(data) {
       return data.keys().hasAll(['artistFundPct', 'communityFundPct', 'operationsPct', 'marketingPct', 'reservePct', 'collectedRevenueFcfa', 'expensesFcfa', 'artistFundPoolFcfa', 'reservePoolFcfa', 'remunerationActive', 'minPayoutFcfa', 'updatedAt'])
-        && data.keys().hasOnly(['artistFundPct', 'communityFundPct', 'operationsPct', 'marketingPct', 'reservePct', 'collectedRevenueFcfa', 'expensesFcfa', 'artistFundPoolFcfa', 'reservePoolFcfa', 'remunerationActive', 'minPayoutFcfa', 'remunerationRateNote', 'brandName', 'brandLogoUrl', 'updatedAt'])
+        && data.keys().hasOnly(['artistFundPct', 'communityFundPct', 'operationsPct', 'marketingPct', 'reservePct', 'collectedRevenueFcfa', 'expensesFcfa', 'artistFundPoolFcfa', 'reservePoolFcfa', 'remunerationActive', 'minPayoutFcfa', 'remunerationRateNote', 'brandName', 'brandLogoUrl', 'androidApkUrl', 'updatedAt'])
         && data.artistFundPct is number && data.artistFundPct >= 0 && data.artistFundPct <= 100
         && data.communityFundPct is number && data.communityFundPct >= 0 && data.communityFundPct <= 100
         && data.operationsPct is number && data.operationsPct >= 0 && data.operationsPct <= 100
@@ -572,7 +580,8 @@ service cloud.firestore {
         && data.minPayoutFcfa is number && data.minPayoutFcfa >= 500
         && (!('remunerationRateNote' in data) || (data.remunerationRateNote is string && data.remunerationRateNote.size() <= 500))
         && (!('brandName' in data) || (data.brandName is string && data.brandName.size() >= 1 && data.brandName.size() <= 60))
-        && (!('brandLogoUrl' in data) || (data.brandLogoUrl is string && data.brandLogoUrl.size() <= 180000 && (data.brandLogoUrl == '' || data.brandLogoUrl.matches('^https://.*') || data.brandLogoUrl.matches('^\\./.*') || data.brandLogoUrl.matches('^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$'))));
+        && (!('brandLogoUrl' in data) || (data.brandLogoUrl is string && data.brandLogoUrl.size() <= 180000 && (data.brandLogoUrl == '' || data.brandLogoUrl.matches('^https://.*') || data.brandLogoUrl.matches('^\\./.*') || data.brandLogoUrl.matches('^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$'))))
+        && (!('androidApkUrl' in data) || (data.androidApkUrl is string && data.androidApkUrl.size() <= 500 && (data.androidApkUrl == '' || data.androidApkUrl.matches('^https://.*'))));
     }
 
     function isValidRevenueLedgerEntry(data) {
@@ -630,7 +639,7 @@ service cloud.firestore {
         && isValidId(data.campaignId)
         && isValidId(data.viewerId)
         && data.watchSeconds is number && data.watchSeconds >= 1 && data.watchSeconds <= 7200
-        && data.reason in ['WATCH_40S', 'VIDEO_ENDED'];
+        && data.reason in ['WATCH_55S', 'WATCH_40S', 'VIDEO_ENDED'];
     }
 
     function isValidClipViewReward(data) {
@@ -639,7 +648,7 @@ service cloud.firestore {
         && data.youtubeId is string && data.youtubeId.matches('^[a-zA-Z0-9_\\-]{11}$')
         && isValidId(data.userId)
         && data.watchSeconds is number && data.watchSeconds >= 1 && data.watchSeconds <= 7200
-        && data.reason in ['WATCH_40S', 'VIDEO_ENDED']
+        && data.reason in ['WATCH_55S', 'WATCH_40S', 'VIDEO_ENDED']
         && (!('campaignId' in data) || (data.campaignId is string && data.campaignId.size() <= 128));
     }
 
@@ -1439,7 +1448,7 @@ service cloud.firestore {
         && isOwner(userId)
         && isValidViewPointWallet(incoming())
         && incoming().userId == userId
-        && (incoming().balance == 0 || incoming().balance == 1)
+        && (incoming().balance == 0 || (incoming().balance == 1 && hasGoogleAccount()))
         && incoming().totalEarned == incoming().balance
         && incoming().totalSpent == 0
         && incoming().updatedAt == request.time;
@@ -1451,7 +1460,8 @@ service cloud.firestore {
         && (
           isAdmin() ||
           (
-            isOwner(userId)
+            hasGoogleAccount()
+            && isOwner(userId)
             && incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'totalEarned', 'updatedAt'])
             && incoming().balance == existing().balance + 1
             && incoming().totalEarned == existing().totalEarned + 1
@@ -1492,7 +1502,8 @@ service cloud.firestore {
         && (
           isAdmin() ||
           (
-            existing().status == 'ACTIVE'
+            hasGoogleAccount()
+            && existing().status == 'ACTIVE'
             && existing().artistId != request.auth.uid
             && incoming().diff(existing()).affectedKeys().hasOnly(['completedViews', 'status', 'updatedAt'])
             && incoming().completedViews == existing().completedViews + 1
@@ -1507,12 +1518,12 @@ service cloud.firestore {
         allow get: if isValidId(campaignId) && isValidId(viewerId) && (isOwner(viewerId) || isAdmin());
         allow list: if (isSignedIn() && resource.data.viewerId == request.auth.uid) || isAdmin();
         allow create: if isValidId(campaignId) && isValidId(viewerId)
-          && isVerified()
+          && hasGoogleAccount()
           && isOwner(viewerId)
           && isValidVideoViewRecord(incoming())
           && incoming().campaignId == campaignId
           && incoming().viewerId == viewerId
-          && (incoming().watchSeconds >= 40 || incoming().reason == 'VIDEO_ENDED')
+          && (incoming().watchSeconds >= 55 || incoming().reason == 'VIDEO_ENDED')
           && incoming().createdAt == request.time
           && exists(/databases/$(database)/documents/videoViewCampaigns/$(campaignId));
         allow update, delete: if false;
@@ -1529,11 +1540,11 @@ service cloud.firestore {
         );
       allow list: if (isSignedIn() && resource.data.userId == request.auth.uid) || isAdmin();
       allow create: if isValidId(rewardId)
-        && isVerified()
+        && hasGoogleAccount()
         && isValidClipViewReward(incoming())
         && incoming().userId == request.auth.uid
         && rewardId == (incoming().youtubeId + '_' + request.auth.uid)
-        && (incoming().watchSeconds >= 40 || incoming().reason == 'VIDEO_ENDED')
+        && (incoming().watchSeconds >= 55 || incoming().reason == 'VIDEO_ENDED')
         && incoming().createdAt == request.time
         && !exists(/databases/$(database)/documents/clipViewRewards/$(rewardId));
       allow update, delete: if false;

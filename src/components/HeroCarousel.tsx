@@ -30,9 +30,8 @@ export function HeroCarousel({
     return [
       {
         id: 'default-slide-1',
-        title: `${brandName} — La plateforme des talents indépendants`,
-        subtitle:
-          'Publiez vos morceaux, partagez vos clips YouTube et faites découvrir votre univers à la communauté Les Dominants.',
+        title: `${brandName} — Vos clips en lumière`,
+        subtitle: 'Partagez votre lien YouTube et faites découvrir votre univers.',
         ctaLabel: 'Voir les clips',
         ctaTarget: 'clips',
         order: 0,
@@ -40,9 +39,8 @@ export function HeroCarousel({
       },
       {
         id: 'default-slide-2',
-        title: 'Gagnez des points de visionnage réels',
-        subtitle:
-          'Regardez un clip pendant 40 secondes pour obtenir 1 point et propulser vos propres vidéos YouTube.',
+        title: '1 visionnage Google = 1 point',
+        subtitle: 'Regardez 55 secondes avec votre compte Google et lancez votre campagne.',
         ctaLabel: 'Explorer les campagnes',
         ctaTarget: 'clips',
         order: 1,
@@ -50,11 +48,10 @@ export function HeroCarousel({
       },
       {
         id: 'default-slide-3',
-        title: 'Collaborez et suivez vos artistes préférés',
-        subtitle:
-          'Rejoignez des projets musicaux, échangez avec la communauté et développez votre réseau artistique.',
-        ctaLabel: 'Découvrir les projets',
-        ctaTarget: 'projects',
+        title: 'Profil artiste certifié',
+        subtitle: 'Ajoutez votre photo, votre couverture et rassemblez vos abonnés.',
+        ctaLabel: 'Découvrir',
+        ctaTarget: 'discovery',
         order: 2,
         active: true,
       },

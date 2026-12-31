@@ -5,107 +5,98 @@ import { extractYoutubeVideoId, getYoutubeThumbnailUrl } from '../lib/youtube';
 import { launchVideoViewCampaign } from '../lib/viewCampaigns';
 import { VideoViewCampaign } from '../types/dti';
 
-interface LaunchViewCampaignModalProps {
-  open: boolean;
-  viewPointsBalance: number;
-  onClose: () => void;
-  onCreated: (campaign: VideoViewCampaign, newBalance: number) => void;
-}
-
-interface PreviewData {
+export interface InitialClipDraft {
   youtubeId: string;
   originalUrl: string;
   title: string;
-  thumbnailUrl: string;
+  thumbnailUrl?: string;
+}
+
+interface LaunchViewCampaignModalProps {
+  open: boolean;
+  viewPointsBalance: number;
+  initialClip?: InitialClipDraft | null;
+  onClose: () => void;
+  onCreated: (campaign: VideoViewCampaign, newBalance: number) => void;
 }
 
 export function LaunchViewCampaignModal({
   open,
   viewPointsBalance,
+  initialClip,
   onClose,
   onCreated,
 }: LaunchViewCampaignModalProps) {
   const { firebaseUser, profile, isVerifiedMember, setAuthModalOpen } = useAuth();
   const [url, setUrl] = useState('');
-  const [loadingPreview, setLoadingPreview] = useState(false);
-  const [preview, setPreview] = useState<PreviewData | null>(null);
-  const [customTitle, setCustomTitle] = useState('');
-  const [targetViews, setTargetViews] = useState<number>(Math.max(1, Math.min(viewPointsBalance || 1, 5)));
+  const [title, setTitle] = useState('');
+  const [thumbnailUrl, setThumbnailUrl] = useState('');
+  const [targetViews, setTargetViews] = useState<number>(Math.max(1, Math.min(viewPointsBalance || 1, 2)));
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
     if (!open) return;
     setError('');
-    setTargetViews(viewPointsBalance > 0 ? Math.min(viewPointsBalance, 5) : 0);
-  }, [open, viewPointsBalance]);
+    setTargetViews(viewPointsBalance > 0 ? Math.min(viewPointsBalance, 2) : 0);
+    if (initialClip) {
+      setUrl(initialClip.originalUrl || `https://www.youtube.com/watch?v=${initialClip.youtubeId}`);
+      setTitle(initialClip.title || '');
+      setThumbnailUrl(getYoutubeThumbnailUrl(initialClip.youtubeId, initialClip.thumbnailUrl));
+    } else {
+      setUrl('');
+      setTitle('');
+      setThumbnailUrl('');
+    }
+  }, [open, initialClip, viewPointsBalance]);
+
+  const ytId = extractYoutubeVideoId(url);
+
+  useEffect(() => {
+    if (!open || !ytId) return;
+    const canonical = `https://www.youtube.com/watch?v=${ytId}`;
+    setThumbnailUrl((prev) => prev || getYoutubeThumbnailUrl(ytId));
+
+    let cancelled = false;
+    fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent(canonical)}&format=json`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { title?: string; thumbnail_url?: string } | null) => {
+        if (cancelled || !data) return;
+        if (data.title) {
+          setTitle((prev) => (prev.trim() ? prev : data.title || ''));
+        }
+        setThumbnailUrl(getYoutubeThumbnailUrl(ytId, data.thumbnail_url));
+      })
+      .catch(() => {
+        // deterministic fallback thumbnail already set
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [open, ytId]);
 
   if (!open) return null;
 
   const canLaunch = viewPointsBalance > 0;
 
-  const handlePreview = async (e: React.FormEvent) => {
+  const handleSubmitCampaign = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError('');
-    setPreview(null);
-
-    const ytId = extractYoutubeVideoId(url);
-    if (!ytId) {
-      setError('Veuillez coller un lien YouTube valide (youtube.com/watch?v=..., youtu.be/..., ou Shorts).');
-      return;
-    }
-
-    setLoadingPreview(true);
-    const canonical = `https://www.youtube.com/watch?v=${ytId}`;
-    try {
-      const resp = await fetch('/api/youtube/import', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: canonical }),
-      }).catch(() => null);
-
-      if (resp && resp.ok && resp.headers.get('content-type')?.includes('application/json')) {
-        const data = (await resp.json()) as { title?: string; thumbnailUrl?: string };
-        const nextPreview: PreviewData = {
-          youtubeId: ytId,
-          originalUrl: canonical,
-          title: data.title || 'Mon clip YouTube',
-          thumbnailUrl: getYoutubeThumbnailUrl(ytId, data.thumbnailUrl),
-        };
-        setPreview(nextPreview);
-        setCustomTitle(nextPreview.title);
-        return;
-      }
-
-      const fallbackPreview: PreviewData = {
-        youtubeId: ytId,
-        originalUrl: canonical,
-        title: 'Mon clip YouTube',
-        thumbnailUrl: getYoutubeThumbnailUrl(ytId),
-      };
-      setPreview(fallbackPreview);
-      setCustomTitle(fallbackPreview.title);
-    } finally {
-      setLoadingPreview(false);
-    }
-  };
-
-  const handleSubmitCampaign = async () => {
     if (!firebaseUser || !profile) {
       onClose();
       setAuthModalOpen(true);
       return;
     }
     if (!isVerifiedMember) {
-      setError('Veuillez vérifier votre compte avant de lancer une campagne.');
+      setError('Compte non vérifié.');
       return;
     }
     if (!canLaunch) {
-      setError('Vous devez avoir au moins 1 point de visionnage pour lancer une campagne.');
+      setError('Gagnez d’abord au moins 1 point en regardant un clip.');
       return;
     }
-    if (!preview) {
-      setError('Vérifiez d’abord votre lien YouTube.');
+    if (!ytId) {
+      setError('Lien YouTube invalide.');
       return;
     }
 
@@ -115,38 +106,44 @@ export function LaunchViewCampaignModal({
       return;
     }
 
+    const canonical = `https://www.youtube.com/watch?v=${ytId}`;
+    const thumb = getYoutubeThumbnailUrl(ytId, thumbnailUrl);
+
     setSubmitting(true);
     setError('');
     try {
       const { campaign, newBalance } = await launchVideoViewCampaign({
         uid: firebaseUser.uid,
         artistName: profile.stageName || profile.displayName,
-        youtubeId: preview.youtubeId,
-        originalUrl: preview.originalUrl,
-        title: customTitle.trim() || preview.title,
-        thumbnailUrl: preview.thumbnailUrl,
+        youtubeId: ytId,
+        originalUrl: canonical,
+        title: title.trim() || 'Mon clip YouTube',
+        thumbnailUrl: thumb,
         targetViews: viewsInt,
       });
       setUrl('');
-      setPreview(null);
-      setCustomTitle('');
+      setTitle('');
+      setThumbnailUrl('');
       onCreated(campaign, newBalance);
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erreur lors du lancement de la campagne.');
+      setError(err instanceof Error ? err.message : 'Erreur lors du lancement.');
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-      <div className="w-full max-w-xl max-h-[90dvh] overflow-y-auto bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl p-4 sm:p-6 space-y-5">
+    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+      <form
+        onSubmit={handleSubmitCampaign}
+        className="w-full max-w-lg max-h-[90dvh] overflow-y-auto bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-2xl p-5 sm:p-6 space-y-4"
+      >
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <Video className="w-5 h-5 text-[var(--accent-text)] shrink-0" />
             <h2 className="text-base sm:text-lg font-bold text-[var(--text-primary)] truncate">
-              Lancer une campagne de visionnage
+              Lancer une campagne de vues
             </h2>
           </div>
           <button
@@ -159,11 +156,9 @@ export function LaunchViewCampaignModal({
           </button>
         </div>
 
-        {/* Wallet Summary */}
-        <div className="p-3.5 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)] flex items-center justify-between gap-3">
-          <span className="text-xs text-[var(--text-muted)]">
-            1 point de visionnage = 1 vue garantie (min. 40s ou fin du clip)
-          </span>
+        {/* Compact balance bar */}
+        <div className="p-3 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)] flex items-center justify-between gap-3">
+          <span className="text-xs text-[var(--text-muted)]">1 point = 1 vue réelle</span>
           <span className="inline-flex items-baseline gap-1 font-mono tabular-nums text-sm font-bold text-[var(--text-primary)] shrink-0">
             <span>{viewPointsBalance}</span>
             <span className="text-[10px] font-semibold tracking-wider text-[var(--text-muted)]">
@@ -173,8 +168,8 @@ export function LaunchViewCampaignModal({
         </div>
 
         {!canLaunch && (
-          <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-700 dark:text-amber-300 leading-relaxed">
-            Vous n’avez aucun point de visionnage pour le moment. Regardez au moins un clip d’un autre artiste pendant 40 secondes (ou jusqu’à la fin) pour gagner automatiquement votre premier point et lancer votre campagne.
+          <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-700 dark:text-amber-300">
+            Solde insuffisant. Regardez un clip pendant 55s avec votre compte Google pour gagner des points.
           </div>
         )}
 
@@ -184,118 +179,120 @@ export function LaunchViewCampaignModal({
           </div>
         )}
 
-        <form onSubmit={handlePreview} className="flex flex-col sm:flex-row gap-2.5">
+        {/* 1. Lien YouTube */}
+        <div>
+          <label htmlFor="dti-camp-url" className="block text-xs font-medium text-[var(--text-muted)] mb-1.5">
+            Lien YouTube *
+          </label>
           <input
+            id="dti-camp-url"
             type="url"
             required
             disabled={!canLaunch}
             value={url}
             onChange={(e) => setUrl(e.target.value)}
             placeholder="https://www.youtube.com/watch?v=..."
-            className="flex-1 px-3.5 py-2.5 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)] disabled:opacity-50"
+            className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)] disabled:opacity-50"
           />
-          <button
-            type="submit"
-            disabled={!canLaunch || loadingPreview}
-            className="px-4 py-2.5 rounded-xl bg-[var(--bg-subtle)] hover:bg-[var(--bg-subtle-hover)] border border-[var(--border-subtle)] text-xs font-semibold text-[var(--text-primary)] whitespace-nowrap shrink-0 flex items-center justify-center gap-2 disabled:opacity-50"
-          >
-            {loadingPreview && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-            Vérifier le lien
-          </button>
-        </form>
+        </div>
 
-        {preview && canLaunch && (
-          <div className="p-4 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)] space-y-4">
-            <div className="flex items-start gap-3.5">
-              <img
-                src={preview.thumbnailUrl}
-                alt={preview.title}
-                referrerPolicy="no-referrer"
-                className="w-28 h-20 object-cover rounded-lg border border-[var(--border-subtle)] shrink-0"
-              />
-              <div className="min-w-0 flex-1 space-y-2">
-                <label htmlFor="dti-camp-title" className="block text-[11px] text-[var(--text-muted)]">
-                  Titre du clip
-                </label>
-                <input
-                  id="dti-camp-title"
-                  type="text"
-                  maxLength={200}
-                  value={customTitle}
-                  onChange={(e) => setCustomTitle(e.target.value)}
-                  className="w-full px-3 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <div className="flex items-center justify-between text-xs">
-                <label htmlFor="dti-camp-views" className="text-[var(--text-primary)] font-medium">
-                  Nombre de vues souhaitées (max. {viewPointsBalance})
-                </label>
-                <span className="font-mono tabular-nums text-[var(--accent-text)] font-semibold">
-                  Coût : {targetViews} pt{targetViews > 1 ? 's' : ''}
-                </span>
-              </div>
-              <div className="flex items-center gap-2">
-                <input
-                  id="dti-camp-views"
-                  type="number"
-                  min={1}
-                  max={viewPointsBalance}
-                  value={targetViews}
-                  onChange={(e) => {
-                    const n = parseInt(e.target.value, 10);
-                    if (Number.isNaN(n)) setTargetViews(1);
-                    else setTargetViews(Math.max(1, Math.min(viewPointsBalance, n)));
-                  }}
-                  className="w-24 px-3 py-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-sm font-mono tabular-nums text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
-                />
-                <div className="flex flex-wrap gap-1.5">
-                  {[1, 5, 10, viewPointsBalance]
-                    .filter((v, idx, arr) => v >= 1 && v <= viewPointsBalance && arr.indexOf(v) === idx)
-                    .map((preset) => (
-                      <button
-                        key={preset}
-                        type="button"
-                        onClick={() => setTargetViews(preset)}
-                        className={`px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
-                          targetViews === preset
-                            ? 'bg-[var(--accent)] border-[var(--accent)] text-white'
-                            : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                        }`}
-                      >
-                        {preset === viewPointsBalance && preset > 1 ? `Tout (${preset})` : preset}
-                      </button>
-                    ))}
-                </div>
-              </div>
-              <p className="text-[11px] text-[var(--text-muted)]">
-                Dès que {targetViews} utilisateur{targetViews > 1 ? 's' : ''} auront regardé votre clip, la campagne se terminera et disparaîtra automatiquement du fil de visionnage.
-              </p>
-            </div>
-
-            <div className="flex justify-end gap-2.5 pt-2 border-t border-[var(--border-faint)]">
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-4 py-2 rounded-xl bg-[var(--bg-subtle)] hover:bg-[var(--bg-subtle-hover)] text-xs font-medium text-[var(--text-primary)]"
-              >
-                Annuler
-              </button>
-              <button
-                type="button"
-                disabled={submitting || !canLaunch}
-                onClick={handleSubmitCampaign}
-                className="px-4 py-2 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-xs font-semibold text-white inline-flex items-center gap-2 disabled:opacity-50"
-              >
-                {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                Lancer la campagne ({targetViews} pt{targetViews > 1 ? 's' : ''})
-              </button>
-            </div>
+        {ytId && (
+          <div className="flex items-center gap-3 p-2.5 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)]">
+            <img
+              src={thumbnailUrl || getYoutubeThumbnailUrl(ytId)}
+              alt="Aperçu du clip"
+              referrerPolicy="no-referrer"
+              className="w-24 h-14 object-cover rounded-lg border border-[var(--border-subtle)] shrink-0"
+            />
+            <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
+              Clip prêt pour la campagne
+            </span>
           </div>
         )}
-      </div>
+
+        {/* 2. Titre du clip */}
+        <div>
+          <label htmlFor="dti-camp-title" className="block text-xs font-medium text-[var(--text-muted)] mb-1.5">
+            Titre du clip *
+          </label>
+          <input
+            id="dti-camp-title"
+            type="text"
+            required
+            disabled={!canLaunch}
+            maxLength={200}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="Ex : Mon clip officiel"
+            className="w-full px-3.5 py-2.5 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)] disabled:opacity-50"
+          />
+        </div>
+
+        {/* 3. Nombre de vues */}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between text-xs">
+            <label htmlFor="dti-camp-views" className="text-[var(--text-muted)] font-medium">
+              Vues souhaitées (max. {viewPointsBalance}) *
+            </label>
+            <span className="font-mono tabular-nums text-[var(--accent-text)] font-semibold">
+              {targetViews} pt{targetViews > 1 ? 's' : ''}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <input
+              id="dti-camp-views"
+              type="number"
+              disabled={!canLaunch}
+              min={1}
+              max={Math.max(1, viewPointsBalance)}
+              value={targetViews}
+              onChange={(e) => {
+                const n = parseInt(e.target.value, 10);
+                if (Number.isNaN(n)) setTargetViews(1);
+                else setTargetViews(Math.max(1, Math.min(viewPointsBalance, n)));
+              }}
+              className="w-24 px-3 py-2 rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-sm font-mono tabular-nums text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)] disabled:opacity-50"
+            />
+            <div className="flex flex-wrap gap-1.5">
+              {[1, 2, 5, viewPointsBalance]
+                .filter((v, idx, arr) => v >= 1 && v <= viewPointsBalance && arr.indexOf(v) === idx)
+                .map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    disabled={!canLaunch}
+                    onClick={() => setTargetViews(preset)}
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+                      targetViews === preset
+                        ? 'bg-[var(--accent)] border-[var(--accent)] text-white'
+                        : 'bg-[var(--bg-canvas)] border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {preset === viewPointsBalance && preset > 1 ? `Tout (${preset})` : preset}
+                  </button>
+                ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex justify-end gap-2.5 pt-2 border-t border-[var(--border-faint)]">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2.5 rounded-xl bg-[var(--bg-subtle)] hover:bg-[var(--bg-subtle-hover)] text-xs font-medium text-[var(--text-primary)]"
+          >
+            Annuler
+          </button>
+          <button
+            type="submit"
+            disabled={submitting || !canLaunch || !ytId}
+            className="px-5 py-2.5 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-xs font-semibold text-white inline-flex items-center gap-2 disabled:opacity-50"
+          >
+            {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+            Publier la campagne
+          </button>
+        </div>
+      </form>
     </div>
   );
 }

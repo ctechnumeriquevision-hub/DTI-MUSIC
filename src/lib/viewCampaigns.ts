@@ -8,7 +8,7 @@ import {
 import { clampStr, db } from './firebase';
 import { VideoViewCampaign } from '../types/dti';
 
-export const REQUIRED_WATCH_SECONDS = 40;
+export const REQUIRED_WATCH_SECONDS = 55;
 
 export interface WatchCompletionResult {
   pointEarned: boolean;
@@ -47,7 +47,7 @@ export async function hasUserViewedCampaign(uid: string, campaignId: string): Pr
 }
 
 /**
- * Atomically records a qualified YouTube view (>= 40s watched or video ended):
+ * Atomically records a qualified YouTube view (>= 55s watched or video ended):
  * - Awards +1 view point to the viewer once per unique youtubeId (if not their own clip)
  * - If watching an ACTIVE campaign from another artist, increments completedViews by +1
  *   and automatically marks status = 'COMPLETED' once completedViews >= targetViews.
@@ -57,7 +57,7 @@ export async function recordQualifiedYoutubeView(params: {
   youtubeId: string;
   artistId: string;
   watchSeconds: number;
-  reason: 'WATCH_40S' | 'VIDEO_ENDED';
+  reason: 'WATCH_55S' | 'VIDEO_ENDED';
   campaignId?: string;
 }): Promise<WatchCompletionResult> {
   const { uid, youtubeId, artistId, watchSeconds, reason, campaignId } = params;
@@ -197,7 +197,7 @@ export async function launchVideoViewCampaign(params: {
   const result = await runTransaction(db, async (tx) => {
     const walletSnap = await tx.get(walletRef);
     if (!walletSnap.exists()) {
-      throw new Error('Vous avez 0 point de visionnage. Regardez un clip pendant au moins 40 secondes pour gagner votre premier point.');
+      throw new Error('Vous avez 0 point de visionnage. Regardez un clip pendant au moins 55 secondes pour gagner votre premier point.');
     }
     const wData = walletSnap.data();
     const currentBalance = Number(wData.balance) || 0;

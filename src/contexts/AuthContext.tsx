@@ -1,10 +1,14 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
+  browserPopupRedirectResolver,
   createUserWithEmailAndPassword,
   deleteUser,
+  GoogleAuthProvider,
+  linkWithPopup,
   onAuthStateChanged,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
+  signInWithPopup,
   signOut,
   updateProfile,
   User,
@@ -26,6 +30,12 @@ export function checkIsVerifiedMember(user: User | null): boolean {
   if (!user) return false;
   const isPasswordProvider = user.providerData?.some((p) => p.providerId === 'password');
   return Boolean(user.emailVerified || user.phoneNumber || isPasswordProvider || isPhoneAuthEmail(user.email));
+}
+
+export function checkHasGoogleAccount(user: User | null): boolean {
+  if (!user) return false;
+  const hasGoogleProvider = user.providerData?.some((p) => p.providerId === 'google.com');
+  return Boolean(hasGoogleProvider && user.emailVerified);
 }
 
 const AUTH_UI_HINT_KEY = 'dti_auth_ui_hint_v1';
@@ -75,12 +85,15 @@ interface AuthContextValue {
   cachedUserHint: AuthUiHint | null;
   isAdmin: boolean;
   isVerifiedMember: boolean;
+  hasGoogleAccount: boolean;
   loading: boolean;
   needsOnboarding: boolean;
   authModalOpen: boolean;
   setAuthModalOpen: (open: boolean) => void;
   lastSignedInProfile: UserPublic | null;
   signInWithEmail: (email: string, password: string) => Promise<UserPublic | null>;
+  signInWithGoogle: () => Promise<UserPublic | null>;
+  linkGoogleAccount: () => Promise<void>;
   signUpWithAccount: (input: SignUpAccountInput) => Promise<void>;
   resetPassword: (email: string) => Promise<void>;
   completeOnboarding: (onboarding: OnboardingInput) => Promise<UserPublic | null>;
@@ -219,6 +232,41 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [loadUserRecords]
   );
 
+  const signInWithGoogle = useCallback(async () => {
+    suppressAuthListenerRef.current = true;
+    try {
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account', hl: 'fr' });
+      const cred = await signInWithPopup(auth, provider, browserPopupRedirectResolver);
+      await cred.user.getIdToken(true).catch(() => undefined);
+      setFirebaseUser(cred.user);
+      const loaded = await loadUserRecords(cred.user);
+      if (loaded) {
+        setAuthModalOpen(false);
+      }
+      return loaded;
+    } finally {
+      suppressAuthListenerRef.current = false;
+    }
+  }, [loadUserRecords]);
+
+  const linkGoogleAccount = useCallback(async () => {
+    const current = auth.currentUser;
+    if (!current) throw new Error('Utilisateur non connecté.');
+    const provider = new GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account', hl: 'fr' });
+    suppressAuthListenerRef.current = true;
+    try {
+      const result = await linkWithPopup(current, provider, browserPopupRedirectResolver);
+      await result.user.reload().catch(() => undefined);
+      await result.user.getIdToken(true).catch(() => undefined);
+      setFirebaseUser(auth.currentUser);
+      await loadUserRecords(auth.currentUser);
+    } finally {
+      suppressAuthListenerRef.current = false;
+    }
+  }, [loadUserRecords]);
+
   const signUpWithAccount = useCallback(
     async ({ email, e164Phone, password, onboarding }: SignUpAccountInput) => {
       const cleanEmail = email.trim().toLowerCase();
@@ -291,6 +339,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const isVerifiedMember = checkIsVerifiedMember(firebaseUser);
+  const hasGoogleAccount = checkHasGoogleAccount(firebaseUser);
 
   return (
     <AuthContext.Provider
@@ -301,12 +350,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         cachedUserHint,
         isAdmin,
         isVerifiedMember,
+        hasGoogleAccount,
         loading,
         needsOnboarding,
         authModalOpen,
         setAuthModalOpen,
         lastSignedInProfile,
         signInWithEmail,
+        signInWithGoogle,
+        linkGoogleAccount,
         signUpWithAccount,
         resetPassword,
         completeOnboarding,
