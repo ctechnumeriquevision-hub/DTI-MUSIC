@@ -712,47 +712,63 @@ export function YoutubeWatchModal({ item, onClose, onSelectArtist, onRewarded }:
 
         {/* Footer Actions */}
         <div className="px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-2.5 bg-[var(--bg-surface)]">
-          <button
-            type="button"
-            onClick={() => {
-              const aid = item.artistId;
-              onClose();
-              onSelectArtist(aid);
-            }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-semibold transition-colors"
-          >
-            <Users className="w-3.5 h-3.5" />
-            Soutenir {item.artistName}
-          </button>
-          <div className="flex items-center gap-2">
+          {uid ? (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  const aid = item.artistId;
+                  onClose();
+                  onSelectArtist(aid);
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-semibold transition-colors"
+              >
+                <Users className="w-3.5 h-3.5" />
+                Soutenir {item.artistName}
+              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(item.originalUrl);
+                    setCopied(true);
+                    window.setTimeout(() => setCopied(false), 2000);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-subtle)] hover:bg-[var(--bg-subtle-hover)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-primary)]"
+                >
+                  {copied ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-emerald-500" /> Lien copié
+                    </>
+                  ) : (
+                    <>
+                      <Share2 className="w-3.5 h-3.5" /> Partager
+                    </>
+                  )}
+                </button>
+                <a
+                  href={item.originalUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-subtle)] hover:bg-[var(--bg-subtle-hover)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--accent-text)]"
+                >
+                  YouTube <ExternalLink className="w-3 h-3" />
+                </a>
+              </div>
+            </>
+          ) : (
             <button
               type="button"
               onClick={() => {
-                void navigator.clipboard?.writeText(item.originalUrl);
-                setCopied(true);
-                window.setTimeout(() => setCopied(false), 2000);
+                onClose();
+                setAuthModalOpen(true);
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-subtle)] hover:bg-[var(--bg-subtle-hover)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-primary)]"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-semibold transition-colors"
             >
-              {copied ? (
-                <>
-                  <Check className="w-3.5 h-3.5 text-emerald-500" /> Lien copié
-                </>
-              ) : (
-                <>
-                  <Share2 className="w-3.5 h-3.5" /> Partager
-                </>
-              )}
+              <Users className="w-3.5 h-3.5" />
+              Rejoindre l’écosystème pour découvrir l’artiste
             </button>
-            <a
-              href={item.originalUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--bg-subtle)] hover:bg-[var(--bg-subtle-hover)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--accent-text)]"
-            >
-              YouTube <ExternalLink className="w-3 h-3" />
-            </a>
-          </div>
+          )}
         </div>
       </div>
     </div>

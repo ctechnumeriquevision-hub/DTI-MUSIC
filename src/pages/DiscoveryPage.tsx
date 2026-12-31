@@ -40,6 +40,7 @@ export function DiscoveryPage({
   onOpenImport,
 }: DiscoveryPageProps) {
   const { firebaseUser, setAuthModalOpen } = useAuth();
+  const isAuthenticated = Boolean(firebaseUser);
   const [activeWatchItem, setActiveWatchItem] = useState<WatchableYoutubeItem | null>(null);
   const [launchCampaignOpen, setLaunchCampaignOpen] = useState(false);
   const [campaignDraftClip, setCampaignDraftClip] = useState<InitialClipDraft | null>(null);
@@ -186,19 +187,29 @@ export function DiscoveryPage({
                   <div className="p-3.5 space-y-2">
                     <div>
                       <h3 className="text-sm font-semibold text-[var(--text-primary)] line-clamp-1">{camp.title}</h3>
-                      <button
-                        type="button"
-                        onClick={() => onSelectArtist(camp.artistId)}
-                        className="inline-flex items-center gap-1 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] max-w-full"
-                      >
-                        <span className="truncate">{camp.artistName}</span>
-                        {isCertified && (
-                          <BadgeCheck
-                            className="w-3.5 h-3.5 text-sky-500 shrink-0"
-                            aria-label="Artiste certifié"
-                          />
-                        )}
-                      </button>
+                      {isAuthenticated ? (
+                        <button
+                          type="button"
+                          onClick={() => onSelectArtist(camp.artistId)}
+                          className="inline-flex items-center gap-1 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] max-w-full"
+                        >
+                          <span className="truncate">{camp.artistName}</span>
+                          {isCertified && (
+                            <BadgeCheck
+                              className="w-3.5 h-3.5 text-sky-500 shrink-0"
+                              aria-label="Artiste certifié"
+                            />
+                          )}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setAuthModalOpen(true)}
+                          className="text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
+                        >
+                          Artiste masqué · Se connecter
+                        </button>
+                      )}
                     </div>
                     <div className="space-y-1">
                       <div className="flex items-center justify-between text-[11px] font-mono tabular-nums">
@@ -274,24 +285,26 @@ export function DiscoveryPage({
                 <button
                   key={artist.uid}
                   type="button"
-                  onClick={() => onSelectArtist(artist.uid)}
+                  onClick={() => (isAuthenticated ? onSelectArtist(artist.uid) : setAuthModalOpen(true))}
                   className="text-left p-4 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--accent)] transition-colors flex items-center gap-3.5 min-w-0"
                 >
                   <div className="w-13 h-13 rounded-full bg-[var(--bg-elevated)] border border-[var(--border-subtle)] overflow-hidden shrink-0 flex items-center justify-center text-sm font-bold text-[var(--accent-text)]">
                     {artist.photoURL ? (
                       <img
                         src={artist.photoURL}
-                        alt={displayName}
+                        alt={isAuthenticated ? displayName : 'Artiste DTI'}
                         referrerPolicy="no-referrer"
                         className="w-full h-full object-cover"
                       />
                     ) : (
-                      displayName.slice(0, 2).toUpperCase()
+                      isAuthenticated ? displayName.slice(0, 2).toUpperCase() : 'DTI'
                     )}
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1 min-w-0">
-                      <h3 className="text-sm font-semibold text-[var(--text-primary)] truncate">{displayName}</h3>
+                      <h3 className="text-sm font-semibold text-[var(--text-primary)] truncate">
+                        {isAuthenticated ? displayName : 'Artiste DTI'}
+                      </h3>
                       {isCertified && (
                         <BadgeCheck
                           className="w-4 h-4 text-sky-500 shrink-0"
@@ -304,7 +317,9 @@ export function DiscoveryPage({
                       {artist.country}
                     </p>
                     <p className="text-[11px] text-[var(--text-muted)] mt-0.5 font-mono tabular-nums">
-                      {artist.followersCount} abonné{artist.followersCount > 1 ? 's' : ''}
+                      {isAuthenticated
+                        ? `${artist.followersCount} abonné${artist.followersCount > 1 ? 's' : ''}`
+                        : 'Connectez-vous pour découvrir'}
                     </p>
                   </div>
                 </button>
@@ -393,19 +408,29 @@ export function DiscoveryPage({
                   <div className="p-4 space-y-2 flex-1 flex flex-col justify-between">
                     <div>
                       <h3 className="text-sm font-semibold text-[var(--text-primary)] line-clamp-1">{media.title}</h3>
-                      <button
-                        type="button"
-                        onClick={() => onSelectArtist(media.artistId)}
-                        className="inline-flex items-center gap-1 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] mt-0.5 max-w-full"
-                      >
-                        <span className="truncate">{media.artistName}</span>
-                        {isCertified && (
-                          <BadgeCheck
-                            className="w-3.5 h-3.5 text-sky-500 shrink-0"
-                            aria-label="Artiste certifié"
-                          />
-                        )}
-                      </button>
+                      {isAuthenticated ? (
+                        <button
+                          type="button"
+                          onClick={() => onSelectArtist(media.artistId)}
+                          className="inline-flex items-center gap-1 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] mt-0.5 max-w-full"
+                        >
+                          <span className="truncate">{media.artistName}</span>
+                          {isCertified && (
+                            <BadgeCheck
+                              className="w-3.5 h-3.5 text-sky-500 shrink-0"
+                              aria-label="Artiste certifié"
+                            />
+                          )}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setAuthModalOpen(true)}
+                          className="text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] mt-0.5 transition-colors"
+                        >
+                          Artiste masqué · Se connecter
+                        </button>
+                      )}
                     </div>
 
                     <div className="pt-2 border-t border-[var(--border-faint)] flex items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
@@ -428,35 +453,37 @@ export function DiscoveryPage({
                         <span>{media.contentType}</span>
                       )}
 
-                      <div className="flex items-center gap-3">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            void navigator.clipboard?.writeText(media.originalUrl);
-                            setCopiedClipId(media.id);
-                            window.setTimeout(() => setCopiedClipId((prev) => (prev === media.id ? null : prev)), 2000);
-                          }}
-                          className="inline-flex items-center gap-1 hover:text-[var(--text-primary)]"
-                        >
-                          {copiedClipId === media.id ? (
-                            <>
-                              <Check className="w-3 h-3 text-emerald-500" /> Copié
-                            </>
-                          ) : (
-                            <>
-                              <Share2 className="w-3 h-3" /> Partager
-                            </>
-                          )}
-                        </button>
-                        <a
-                          href={media.originalUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-[var(--accent-text)] hover:underline"
-                        >
-                          YouTube <ExternalLink className="w-3 h-3" />
-                        </a>
-                      </div>
+                      {isAuthenticated && (
+                        <div className="flex items-center gap-3">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void navigator.clipboard?.writeText(media.originalUrl);
+                              setCopiedClipId(media.id);
+                              window.setTimeout(() => setCopiedClipId((prev) => (prev === media.id ? null : prev)), 2000);
+                            }}
+                            className="inline-flex items-center gap-1 hover:text-[var(--text-primary)]"
+                          >
+                            {copiedClipId === media.id ? (
+                              <>
+                                <Check className="w-3 h-3 text-emerald-500" /> Copié
+                              </>
+                            ) : (
+                              <>
+                                <Share2 className="w-3 h-3" /> Partager
+                              </>
+                            )}
+                          </button>
+                          <a
+                            href={media.originalUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-[var(--accent-text)] hover:underline"
+                          >
+                            YouTube <ExternalLink className="w-3 h-3" />
+                          </a>
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>

@@ -34,6 +34,8 @@ export interface OnboardingInput {
   termsAccepted: boolean;
 }
 
+export const WELCOME_VIEW_POINTS = 3;
+
 export async function ensureUserOnboardingDocs(user: User, input: OnboardingInput) {
   const currentYear = new Date().getFullYear();
   const safeBirthYear = Math.min(2026, Math.max(1900, Math.round(Number(input.birthYear) || 1999)));
@@ -133,13 +135,25 @@ export async function ensureUserOnboardingDocs(user: User, input: OnboardingInpu
     updatedAt: serverTimestamp(),
   });
 
+  const viewWalletRef = doc(db, 'viewPointWallets', user.uid);
+  const existingViewWallet = await getDoc(viewWalletRef).catch(() => null);
+  if (!existingViewWallet?.exists()) {
+    batch.set(viewWalletRef, {
+      userId: user.uid,
+      balance: WELCOME_VIEW_POINTS,
+      totalEarned: WELCOME_VIEW_POINTS,
+      totalSpent: 0,
+      updatedAt: serverTimestamp(),
+    });
+  }
+
   const welcomeNotifRef = doc(collection(db, 'notifications'));
   batch.set(welcomeNotifRef, {
     userId: user.uid,
     kind: 'SYSTEM',
-    title: 'BIENVENUE CHEZ LES DOMINANTS',
+    title: `Bienvenue sur DTI MUSIC — ${WELCOME_VIEW_POINTS} points offerts`,
     message:
-      'Ton profil DTI MUSIC est actif. Complète tes compétences dans Mon Profil, explore les projets ouverts et rejoins tes premières collaborations.',
+      `Bienvenue ! ${WELCOME_VIEW_POINTS} points vous sont offerts pour lancer votre première campagne YouTube dès maintenant. Regardez les clips des autres artistes (55s) pour gagner encore plus de points.`,
     read: false,
     createdAt: serverTimestamp(),
   });

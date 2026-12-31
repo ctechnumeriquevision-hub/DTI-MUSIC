@@ -318,7 +318,7 @@ function DtiMusicShell() {
   const unreadCount = useMemo(() => notifications.filter((n) => !n.read).length, [notifications]);
 
   const openArtistProfile = (uid: string) => {
-    if (!uid) {
+    if (!uid || !firebaseUser) {
       setAuthModalOpen(true);
       return;
     }

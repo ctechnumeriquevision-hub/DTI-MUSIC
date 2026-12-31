@@ -1448,7 +1448,7 @@ service cloud.firestore {
         && isOwner(userId)
         && isValidViewPointWallet(incoming())
         && incoming().userId == userId
-        && (incoming().balance == 0 || (incoming().balance == 1 && hasGoogleAccount()))
+        && (incoming().balance == 0 || (incoming().balance == 1 && hasGoogleAccount()) || incoming().balance == 3)
         && incoming().totalEarned == incoming().balance
         && incoming().totalSpent == 0
         && incoming().updatedAt == request.time;

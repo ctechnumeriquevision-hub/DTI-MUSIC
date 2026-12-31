@@ -1,12 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  Check,
   CheckCircle2,
-  Copy,
   ExternalLink,
   Eye,
   EyeOff,
+  Gift,
   LogOut,
   X,
 } from 'lucide-react';
@@ -16,6 +15,7 @@ import {
   evaluatePasswordStrength,
   getCountryByCode,
 } from '../lib/countries';
+import { WELCOME_VIEW_POINTS } from '../lib/seedData';
 import {
   ALL_PROFESSIONS,
   MUSIC_GENRES,
@@ -67,9 +67,6 @@ export function AuthModal({ onSignedIn }: AuthModalProps) {
   const [error, setError] = useState('');
   const [needsConsoleEnable, setNeedsConsoleEnable] = useState(false);
   const [notice, setNotice] = useState('');
-  // TEMPORARY TEST ACCOUNT TEMPLATE (remove once feature testing is complete)
-  const [testCreds, setTestCreds] = useState<{ email: string; password: string } | null>(null);
-  const [copiedTestCreds, setCopiedTestCreds] = useState(false);
 
   const selectedCountry = useMemo(() => getCountryByCode(countryCode), [countryCode]);
   const pwEval = useMemo(() => evaluatePasswordStrength(password), [password]);
@@ -99,38 +96,6 @@ export function AuthModal({ onSignedIn }: AuthModalProps) {
     setNeedsConsoleEnable(false);
     setMode(nextMode);
     modalScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
-  // TEMPORARY TEST ACCOUNT TEMPLATE — creates normal Firebase member accounts for testing
-  const fillTestAccountTemplate = (kind: 'ARTISTE' | 'AUDITEUR') => {
-    const suffix = Math.floor(1000 + Math.random() * 9000);
-    const isArtist = kind === 'ARTISTE';
-    const nextEmail = isArtist
-      ? `test.artiste.${suffix}@dti-test.com`
-      : `test.auditeur.${suffix}@dti-test.com`;
-    const nextPassword = `DtiTest#${suffix}`;
-    const validProf = isArtist
-      ? ALL_PROFESSIONS.find((p) => p.code === 'ARTISTE')?.code || ALL_PROFESSIONS[0].code
-      : ALL_PROFESSIONS.find((p) => p.accountType === 'FAN')?.code || ALL_PROFESSIONS[0].code;
-
-    setFullName(isArtist ? `Artiste Test ${suffix}` : `Auditeur Test ${suffix}`);
-    setStageName(isArtist ? `TestStar ${suffix}` : `Listener ${suffix}`);
-    setEmail(nextEmail);
-    setPassword(nextPassword);
-    setConfirmPassword(nextPassword);
-    setProfession(validProf);
-    setGenre(MUSIC_GENRES[0] || 'Afrobeat');
-    setCountryCode('CI');
-    setCity('Abidjan');
-    setBirthYear(1998);
-    setParentalConsent(false);
-    setTermsAccepted(true);
-    setError('');
-    setCopiedTestCreds(false);
-    setTestCreds({ email: nextEmail, password: nextPassword });
-    setNotice(
-      'Modèle de compte test rempli. Cliquez sur « Créer mon compte » puis « Se connecter » pour accéder à l’interface.'
-    );
   };
 
   const formatAuthErrorMessage = (err: unknown): string => {
@@ -361,7 +326,7 @@ export function AuthModal({ onSignedIn }: AuthModalProps) {
         setConfirmPassword('');
         setMode('login');
         setNotice(
-          'Compte créé ! Votre email et votre mot de passe sont déjà remplis : cliquez sur « Se connecter ».'
+          `Bienvenue sur DTI MUSIC ! Votre compte est créé avec ${WELCOME_VIEW_POINTS} points offerts. Connectez-vous pour lancer votre première campagne et regarder d’autres clips.`
         );
         modalScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
       }
@@ -522,60 +487,19 @@ export function AuthModal({ onSignedIn }: AuthModalProps) {
         {/* 1. REGISTRATION FORM (First Tab) */}
         {(showOnboardingOnly || mode === 'register') && (
           <form onSubmit={handleSubmitRegistration} className="space-y-4">
-            {/* TEMPORARY TEST ACCOUNT TEMPLATE (remove once feature testing is complete) */}
-            {!showOnboardingOnly && (
-              <div className="p-3 rounded-xl bg-[var(--bg-canvas)] border border-dashed border-[var(--border-subtle)] space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
-                    Accès rapide — Compte de test (temporaire)
-                  </span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => fillTestAccountTemplate('ARTISTE')}
-                    className="py-2 px-3 rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle-hover)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-primary)] transition-colors"
-                  >
-                    Modèle Artiste test
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => fillTestAccountTemplate('AUDITEUR')}
-                    className="py-2 px-3 rounded-lg bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle-hover)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-primary)] transition-colors"
-                  >
-                    Modèle Auditeur test
-                  </button>
-                </div>
-                {testCreds && (
-                  <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-[var(--border-faint)] text-[11px] font-mono text-[var(--text-secondary)]">
-                    <span className="truncate">
-                      {testCreds.email} · {testCreds.password}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void navigator.clipboard?.writeText(
-                          `Email: ${testCreds.email}\nMot de passe: ${testCreds.password}`
-                        );
-                        setCopiedTestCreds(true);
-                        window.setTimeout(() => setCopiedTestCreds(false), 2000);
-                      }}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] font-sans text-[10px] font-semibold text-[var(--text-primary)] shrink-0"
-                    >
-                      {copiedTestCreds ? (
-                        <>
-                          <Check className="w-3 h-3 text-emerald-500" /> Copié
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="w-3 h-3" /> Copier
-                        </>
-                      )}
-                    </button>
-                  </div>
-                )}
+            <div className="p-3.5 rounded-xl bg-[var(--accent-soft)] border border-[var(--accent-border)] flex items-start gap-3">
+              <div className="w-8 h-8 rounded-lg bg-[var(--accent)]/15 border border-[var(--accent-border)] flex items-center justify-center shrink-0 mt-0.5">
+                <Gift className="w-4 h-4 text-[var(--accent-text)]" />
               </div>
-            )}
+              <div className="min-w-0 space-y-0.5">
+                <p className="text-xs font-bold text-[var(--text-primary)]">
+                  Bienvenue ! +{WELCOME_VIEW_POINTS} points offerts à l’inscription
+                </p>
+                <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                  Commencez votre première campagne dès votre arrivée, puis visionnez les clips d’autres artistes (55s) pour gagner plus de points.
+                </p>
+              </div>
+            </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
