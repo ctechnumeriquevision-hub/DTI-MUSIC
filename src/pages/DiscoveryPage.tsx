@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { BadgeCheck, Check, ExternalLink, Link2, Play, Plus, Share2, Users, Video } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { BadgeCheck, Check, CheckCircle2, ExternalLink, Link2, Play, Plus, Share2, Users, Video, X } from 'lucide-react';
 import { HeroCarousel } from '../components/HeroCarousel';
 import { InitialClipDraft, LaunchViewCampaignModal } from '../components/LaunchViewCampaignModal';
 import { WatchableYoutubeItem, YoutubeWatchModal } from '../components/YoutubeWatchModal';
@@ -45,12 +45,81 @@ export function DiscoveryPage({
   const [launchCampaignOpen, setLaunchCampaignOpen] = useState(false);
   const [campaignDraftClip, setCampaignDraftClip] = useState<InitialClipDraft | null>(null);
   const [copiedClipId, setCopiedClipId] = useState<string | null>(null);
+  const [completedCampaignNotice, setCompletedCampaignNotice] = useState<InitialClipDraft | null>(null);
+  const prevActiveOwnCampaignIdsRef = useRef<Set<string>>(new Set());
 
   const artistLookup = useMemo(() => {
     const map = new Map<string, UserPublic>();
     artists.forEach((a) => map.set(a.uid, a));
     return map;
   }, [artists]);
+
+  const liveActiveCampaigns = useMemo(
+    () => activeViewCampaigns.filter((c) => c.status === 'ACTIVE' && c.completedViews < c.targetViews),
+    [activeViewCampaigns]
+  );
+
+  const myRecentClips = useMemo<InitialClipDraft[]>(() => {
+    if (!firebaseUser) return [];
+    const seen = new Set<string>();
+    const list: InitialClipDraft[] = [];
+
+    for (const c of myViewCampaigns) {
+      if (!c.youtubeId || seen.has(c.youtubeId)) continue;
+      seen.add(c.youtubeId);
+      list.push({
+        youtubeId: c.youtubeId,
+        originalUrl: c.originalUrl,
+        title: c.title,
+        thumbnailUrl: getYoutubeThumbnailUrl(c.youtubeId, c.thumbnailUrl),
+      });
+    }
+
+    for (const m of externalMedia) {
+      if (m.artistId !== firebaseUser.uid || m.platform !== 'YOUTUBE') continue;
+      const ytId = m.externalId || extractYoutubeVideoId(m.originalUrl);
+      if (!ytId || seen.has(ytId)) continue;
+      seen.add(ytId);
+      list.push({
+        youtubeId: ytId,
+        originalUrl: m.originalUrl,
+        title: m.title,
+        thumbnailUrl: getYoutubeThumbnailUrl(ytId, m.thumbnailUrl),
+      });
+    }
+    return list;
+  }, [firebaseUser, myViewCampaigns, externalMedia]);
+
+  // Detect in real time when one of the signed-in artist's own active campaigns completes and disappears
+  useEffect(() => {
+    if (!firebaseUser) {
+      prevActiveOwnCampaignIdsRef.current = new Set();
+      setCompletedCampaignNotice(null);
+      return;
+    }
+
+    const currentActiveIds = new Set(
+      myViewCampaigns.filter((c) => c.status === 'ACTIVE' && c.completedViews < c.targetViews).map((c) => c.id)
+    );
+
+    if (prevActiveOwnCampaignIdsRef.current.size > 0) {
+      const newlyCompleted = myViewCampaigns.find(
+        (c) =>
+          prevActiveOwnCampaignIdsRef.current.has(c.id) &&
+          (c.status === 'COMPLETED' || c.completedViews >= c.targetViews)
+      );
+      if (newlyCompleted) {
+        setCompletedCampaignNotice({
+          youtubeId: newlyCompleted.youtubeId,
+          originalUrl: newlyCompleted.originalUrl,
+          title: newlyCompleted.title,
+          thumbnailUrl: getYoutubeThumbnailUrl(newlyCompleted.youtubeId, newlyCompleted.thumbnailUrl),
+        });
+      }
+    }
+
+    prevActiveOwnCampaignIdsRef.current = currentActiveIds;
+  }, [firebaseUser, myViewCampaigns]);
 
   const youtubeClips = useMemo<ExternalMedia[]>(() => {
     const seenYtIds = new Set<string>();
@@ -114,12 +183,46 @@ export function DiscoveryPage({
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-lg sm:text-xl font-bold text-[var(--text-primary)] flex items-center gap-2">
             <Video className="w-5 h-5 text-[var(--accent-text)]" />
-            Campagnes de visionnage ({activeViewCampaigns.length})
+            Campagnes de visionnage ({liveActiveCampaigns.length})
           </h2>
           <span className="text-xs text-[var(--text-muted)]">55s Google = +1 pt</span>
         </div>
 
-        {activeViewCampaigns.length === 0 ? (
+        {completedCampaignNotice && (
+          <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-300 font-medium min-w-0">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>
+                Objectif atteint : votre campagne « {completedCampaignNotice.title} » est terminée et a été retirée.
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {viewPointsBalance > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const draft = completedCampaignNotice;
+                    setCompletedCampaignNotice(null);
+                    openCampaignModal(draft);
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white font-semibold"
+                >
+                  Relancer ({viewPointsBalance} pt{viewPointsBalance > 1 ? 's' : ''})
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setCompletedCampaignNotice(null)}
+                aria-label="Fermer la notification"
+                className="p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {liveActiveCampaigns.length === 0 ? (
           <div className="p-5 rounded-2xl bg-[var(--bg-surface)] border border-dashed border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--text-muted)]">
             <span>Aucune campagne active pour le moment.</span>
             {firebaseUser && viewPointsBalance > 0 && (
@@ -134,7 +237,7 @@ export function DiscoveryPage({
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {activeViewCampaigns.map((camp) => {
+            {liveActiveCampaigns.map((camp) => {
               const thumb = getYoutubeThumbnailUrl(camp.youtubeId, camp.thumbnailUrl);
               const pct = Math.min(100, Math.round((camp.completedViews / Math.max(1, camp.targetViews)) * 100));
               const remaining = Math.max(0, camp.targetViews - camp.completedViews);
@@ -506,6 +609,7 @@ export function DiscoveryPage({
         open={launchCampaignOpen}
         viewPointsBalance={viewPointsBalance}
         initialClip={campaignDraftClip}
+        recentClips={myRecentClips}
         onClose={() => {
           setLaunchCampaignOpen(false);
           setCampaignDraftClip(null);

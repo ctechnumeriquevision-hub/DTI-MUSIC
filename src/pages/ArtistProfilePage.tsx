@@ -750,6 +750,18 @@ export function ArtistProfilePage({
         open={launchCampaignOpen}
         viewPointsBalance={viewPointsBalance}
         initialClip={campaignDraftClip}
+        recentClips={
+          isOwner
+            ? artistClips
+                .filter((m) => Boolean(m.externalId))
+                .map((m) => ({
+                  youtubeId: m.externalId!,
+                  originalUrl: m.originalUrl,
+                  title: m.title,
+                  thumbnailUrl: m.thumbnailUrl,
+                }))
+            : []
+        }
         onClose={() => {
           setLaunchCampaignOpen(false);
           setCampaignDraftClip(null);

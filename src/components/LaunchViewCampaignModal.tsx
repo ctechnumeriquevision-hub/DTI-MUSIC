@@ -16,6 +16,7 @@ interface LaunchViewCampaignModalProps {
   open: boolean;
   viewPointsBalance: number;
   initialClip?: InitialClipDraft | null;
+  recentClips?: InitialClipDraft[];
   onClose: () => void;
   onCreated: (campaign: VideoViewCampaign, newBalance: number) => void;
 }
@@ -24,6 +25,7 @@ export function LaunchViewCampaignModal({
   open,
   viewPointsBalance,
   initialClip,
+  recentClips = [],
   onClose,
   onCreated,
 }: LaunchViewCampaignModalProps) {
@@ -176,6 +178,43 @@ export function LaunchViewCampaignModal({
         {error && (
           <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-700 dark:text-red-300">
             {error}
+          </div>
+        )}
+
+        {canLaunch && recentClips.length > 0 && (
+          <div className="space-y-1.5">
+            <p className="text-xs font-medium text-[var(--text-muted)]">
+              Relancer un de vos clips (ou coller un autre lien)
+            </p>
+            <div className="flex gap-2 overflow-x-auto pb-1">
+              {recentClips.slice(0, 6).map((clip) => {
+                const selected = ytId === clip.youtubeId;
+                return (
+                  <button
+                    key={clip.youtubeId}
+                    type="button"
+                    onClick={() => {
+                      setUrl(clip.originalUrl || `https://www.youtube.com/watch?v=${clip.youtubeId}`);
+                      setTitle(clip.title || '');
+                      setThumbnailUrl(getYoutubeThumbnailUrl(clip.youtubeId, clip.thumbnailUrl));
+                    }}
+                    className={`flex items-center gap-2 p-1.5 pr-2.5 rounded-xl border text-left shrink-0 max-w-[210px] transition-colors ${
+                      selected
+                        ? 'bg-[var(--accent)]/12 border-[var(--accent)] text-[var(--text-primary)]'
+                        : 'bg-[var(--bg-canvas)] border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <img
+                      src={getYoutubeThumbnailUrl(clip.youtubeId, clip.thumbnailUrl)}
+                      alt={clip.title}
+                      referrerPolicy="no-referrer"
+                      className="w-12 h-8 rounded-lg object-cover shrink-0"
+                    />
+                    <span className="text-[11px] font-medium line-clamp-2 leading-tight">{clip.title}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
 

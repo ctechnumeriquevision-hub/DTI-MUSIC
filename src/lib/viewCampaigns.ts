@@ -96,7 +96,14 @@ export async function recordQualifiedYoutubeView(params: {
       campaignCompletedViews = cData.completedViews;
       campaignTargetViews = cData.targetViews;
 
-      if (cData.status === 'ACTIVE' && cData.artistId !== uid && !campaignViewSnap.exists()) {
+      if (cData.status === 'ACTIVE' && cData.completedViews >= cData.targetViews) {
+        campaignCompletedNow = true;
+      } else if (
+        cData.status === 'ACTIVE' &&
+        cData.completedViews < cData.targetViews &&
+        cData.artistId !== uid &&
+        !campaignViewSnap.exists()
+      ) {
         const nextCompleted = cData.completedViews + 1;
         const nextStatus: 'ACTIVE' | 'COMPLETED' = nextCompleted >= cData.targetViews ? 'COMPLETED' : 'ACTIVE';
         tx.set(campaignViewRef, {
@@ -114,6 +121,8 @@ export async function recordQualifiedYoutubeView(params: {
         campaignViewCounted = true;
         campaignCompletedViews = nextCompleted;
         campaignCompletedNow = nextStatus === 'COMPLETED';
+      } else if (cData.status === 'COMPLETED' || cData.completedViews >= cData.targetViews) {
+        campaignCompletedNow = true;
       }
     }
 

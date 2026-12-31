@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { doc, onSnapshot } from 'firebase/firestore';
 import { Check, CheckCircle2, Clock, ExternalLink, Pause, Play, Share2, ShieldCheck, Users, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { db } from '../lib/firebase';
 import { getYoutubeEmbedUrl } from '../lib/youtube';
 import {
   hasUserClaimedVideoReward,
@@ -129,11 +131,22 @@ export function YoutubeWatchModal({ item, onClose, onSelectArtist, onRewarded }:
   const [isTabHidden, setIsTabHidden] = useState(false);
   const [seekWarning, setSeekWarning] = useState('');
   const [copied, setCopied] = useState(false);
+  const [alreadyEarnedVideoPoint, setAlreadyEarnedVideoPoint] = useState(false);
+  const [liveCampaign, setLiveCampaign] = useState<{
+    completedViews: number;
+    targetViews: number;
+    status: 'ACTIVE' | 'COMPLETED';
+  } | null>(null);
+  const autoCloseTimerRef = useRef<number | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   const [rewardState, setRewardState] = useState<
     | { kind: 'checking' }
     | { kind: 'counting' }
     | { kind: 'submitting' }
     | { kind: 'earned'; result: WatchCompletionResult }
+    | { kind: 'campaign_completed' }
     | { kind: 'already' }
     | { kind: 'own' }
     | { kind: 'guest' }
@@ -148,15 +161,93 @@ export function YoutubeWatchModal({ item, onClose, onSelectArtist, onRewarded }:
   const uid = firebaseUser?.uid || null;
   const isOwnClip = Boolean(uid && artistId && uid === artistId);
 
+  const scheduleAutoClose = (delayMs = 1800) => {
+    if (autoCloseTimerRef.current !== null) {
+      window.clearTimeout(autoCloseTimerRef.current);
+    }
+    autoCloseTimerRef.current = window.setTimeout(() => {
+      autoCloseTimerRef.current = null;
+      onCloseRef.current();
+    }, delayMs);
+  };
+
   const setPhase = (next: PlaybackPhase) => {
     playbackPhaseRef.current = next;
     setPlaybackPhase(next);
   };
 
+  // Real-time campaign completion listener: immediately stops & auto-closes if goal is reached
+  useEffect(() => {
+    if (!item || !campaignId) {
+      setLiveCampaign(null);
+      return;
+    }
+    setLiveCampaign(
+      typeof item.targetViews === 'number'
+        ? {
+            completedViews: item.completedViews ?? 0,
+            targetViews: item.targetViews,
+            status: (item.completedViews ?? 0) >= item.targetViews ? 'COMPLETED' : 'ACTIVE',
+          }
+        : null
+    );
+
+    const unsub = onSnapshot(
+      doc(db, 'videoViewCampaigns', campaignId),
+      (snap) => {
+        if (!snap.exists()) {
+          setLiveCampaign(null);
+          if (!submittedRef.current) {
+            submittedRef.current = true;
+            alreadyClaimedRef.current = true;
+            setRewardState({ kind: 'campaign_completed' });
+            scheduleAutoClose(1600);
+          }
+          return;
+        }
+        const data = snap.data() as { completedViews?: number; targetViews?: number; status?: 'ACTIVE' | 'COMPLETED' };
+        const completed = Number(data.completedViews) || 0;
+        const target = Math.max(1, Number(data.targetViews) || 1);
+        const status: 'ACTIVE' | 'COMPLETED' = data.status === 'COMPLETED' || completed >= target ? 'COMPLETED' : 'ACTIVE';
+        setLiveCampaign({ completedViews: completed, targetViews: target, status });
+
+        if (status !== 'ACTIVE' || completed >= target) {
+          if (!submittedRef.current) {
+            submittedRef.current = true;
+            alreadyClaimedRef.current = true;
+            setRewardState({ kind: 'campaign_completed' });
+            scheduleAutoClose(1800);
+          }
+        }
+      },
+      (err) => {
+        console.error('Failed to sync campaign inside modal:', err);
+      }
+    );
+
+    return () => {
+      unsub();
+    };
+  }, [itemId, campaignId]);
+
+  // Cleanup auto-close timer on unmount or item switch
+  useEffect(() => {
+    return () => {
+      if (autoCloseTimerRef.current !== null) {
+        window.clearTimeout(autoCloseTimerRef.current);
+        autoCloseTimerRef.current = null;
+      }
+    };
+  }, [itemId, campaignId]);
+
   // Reset state and run anti-fraud pre-check (already claimed for this video?)
   useEffect(() => {
     if (!item) return;
     let cancelled = false;
+    if (autoCloseTimerRef.current !== null) {
+      window.clearTimeout(autoCloseTimerRef.current);
+      autoCloseTimerRef.current = null;
+    }
     submittedRef.current = false;
     alreadyClaimedRef.current = false;
     watchedMsRef.current = 0;
@@ -169,6 +260,7 @@ export function YoutubeWatchModal({ item, onClose, onSelectArtist, onRewarded }:
     setSeekWarning('');
     setGoogleLinkError('');
     setCopied(false);
+    setAlreadyEarnedVideoPoint(false);
 
     if (!uid) {
       setRewardState({ kind: 'guest' });
@@ -189,6 +281,7 @@ export function YoutubeWatchModal({ item, onClose, onSelectArtist, onRewarded }:
       campaignId ? hasUserViewedCampaign(uid, campaignId) : Promise.resolve(true),
     ]).then(([claimedReward, alreadyViewedCampaign]) => {
       if (cancelled) return;
+      setAlreadyEarnedVideoPoint(claimedReward);
       if (claimedReward && (!campaignId || alreadyViewedCampaign)) {
         alreadyClaimedRef.current = true;
         submittedRef.current = true;
@@ -202,7 +295,7 @@ export function YoutubeWatchModal({ item, onClose, onSelectArtist, onRewarded }:
     return () => {
       cancelled = true;
     };
-  }, [itemId, youtubeId, uid, artistId, campaignId, hasGoogleAccount, item]);
+  }, [itemId, youtubeId, uid, artistId, campaignId, hasGoogleAccount]);
 
   // Listen to tab visibility for strict anti-fraud pause
   useEffect(() => {
@@ -250,6 +343,14 @@ export function YoutubeWatchModal({ item, onClose, onSelectArtist, onRewarded }:
       } else if (result.pointEarned || result.campaignViewCounted) {
         setRewardState({ kind: 'earned', result });
         onRewardedRef.current?.(currentItem, result);
+        if (result.campaignCompletedNow) {
+          scheduleAutoClose(1800);
+        }
+      } else if (result.campaignCompletedNow) {
+        alreadyClaimedRef.current = true;
+        setRewardState({ kind: 'campaign_completed' });
+        onRewardedRef.current?.(currentItem, result);
+        scheduleAutoClose(1800);
       } else {
         alreadyClaimedRef.current = true;
         setRewardState({ kind: 'already' });
@@ -455,7 +556,11 @@ export function YoutubeWatchModal({ item, onClose, onSelectArtist, onRewarded }:
         <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3 border-b border-[var(--border-subtle)]">
           <div className="min-w-0">
             <p className="text-[11px] text-[var(--accent-text)] truncate">
-              {item.campaignId ? 'Campagne de visionnage YouTube' : 'Clip YouTube intégré'}
+              {item.campaignId
+                ? `Campagne de visionnage YouTube${
+                    liveCampaign ? ` · ${liveCampaign.completedViews}/${liveCampaign.targetViews} vues` : ''
+                  }`
+                : 'Clip YouTube intégré'}
             </p>
             <h3 className="text-sm font-semibold text-[var(--text-primary)] truncate">{item.title}</h3>
           </div>
@@ -654,7 +759,9 @@ export function YoutubeWatchModal({ item, onClose, onSelectArtist, onRewarded }:
                   ) : (
                     <>
                       <Clock className="w-3.5 h-3.5 text-[var(--accent-text)]" />
-                      {formatCountdown(remainingSec)} avant validation de +1 point
+                      {alreadyEarnedVideoPoint
+                        ? `${formatCountdown(remainingSec)} pour valider cette vue de campagne`
+                        : `${formatCountdown(remainingSec)} avant validation de +1 point`}
                     </>
                   )}
                 </span>
@@ -686,13 +793,20 @@ export function YoutubeWatchModal({ item, onClose, onSelectArtist, onRewarded }:
                   ? '+1 point ajouté à votre solde en temps réel.'
                   : 'Vue de campagne enregistrée.'}
                 {rewardState.result.campaignCompletedNow &&
-                  ' Objectif atteint : la campagne est maintenant terminée.'}
+                  ' Objectif atteint : la campagne est terminée et disparaît automatiquement.'}
               </span>
               {typeof rewardState.result.newBalance === 'number' && (
                 <span className="font-mono tabular-nums px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold">
                   Solde : {rewardState.result.newBalance} {rewardState.result.newBalance > 1 ? 'PTS' : 'PT'}
                 </span>
               )}
+            </div>
+          )}
+
+          {rewardState.kind === 'campaign_completed' && (
+            <div className="flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400 font-medium">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>Objectif atteint : cette campagne vient d’être complétée et retirée automatiquement.</span>
             </div>
           )}
 
